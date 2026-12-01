@@ -216,6 +216,7 @@ function ReportsPageContent() {
   const [isCategoryManuallyChosen, setIsCategoryManuallyChosen] = useState(false);
   const [isSavingAccount, setIsSavingAccount] = useState(false);
   const [accountToDelete, setAccountToDelete] = useState<{ name: string; count: number } | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState('');
   const [isDeletingAccount, setIsDeletingAccount] = useState(false);
   const [accountToEdit, setAccountToEdit] = useState<{
     originalName: string;
@@ -969,15 +970,34 @@ function ReportsPageContent() {
     setIsCategoryManuallyChosen(false);
   };
 
+  useEffect(() => {
+    setDeleteConfirmInput('');
+  }, [accountToDelete]);
+
   const handleConfirmDeleteAccount = async () => {
     if (!accountToDelete) return;
     const trimmed = accountToDelete.name.trim();
+    if (deleteConfirmInput.trim() !== trimmed) return;
     setIsDeletingAccount(true);
 
-    // 1. Mark as deleted persistently
+    // 1. Validate & delete on backend first
+    try {
+      await api.delete(`/reports/chart-of-accounts/item/${encodeURIComponent(trimmed)}`, {
+        params: { confirmed_name: trimmed }
+      });
+      await api.delete(`/revolving-funds/accounts/${encodeURIComponent(trimmed)}`).catch(() => {});
+    } catch (err: any) {
+      const msg = err?.response?.data?.message || `Failed to delete "${trimmed}".`;
+      setCoaFeedback({ type: 'error', message: msg });
+      setIsDeletingAccount(false);
+      setAccountToDelete(null);
+      return;
+    }
+
+    // 2. Mark as deleted persistently
     saveRfDeletedAccount(trimmed);
 
-    // 2. Update localStorage
+    // 3. Update localStorage
     try {
       const customSaved = localStorage.getItem('rf_custom_accounts');
       if (customSaved) {
@@ -995,7 +1015,7 @@ function ReportsPageContent() {
       }
     } catch {}
 
-    // 3. Update state
+    // 4. Update state
     setCustomAccounts(prev => prev.filter(a => a.toLowerCase() !== trimmed.toLowerCase()));
     setChartOfAccounts(prev =>
       prev.filter(a => String(a.account_title || '').trim().toLowerCase() !== trimmed.toLowerCase())
@@ -1005,16 +1025,6 @@ function ReportsPageContent() {
       delete next[trimmed.toLowerCase()];
       return next;
     });
-
-    // 4. Persist to backend
-    try {
-      await api.delete(`/revolving-funds/accounts/${encodeURIComponent(trimmed)}`);
-      if (chartOfAccounts.length > 0) {
-        await api.delete(`/reports/chart-of-accounts/item/${encodeURIComponent(trimmed)}`);
-      }
-    } catch (err) {
-      console.error('Failed to delete account on backend:', err);
-    }
 
     // 5. Close account modal if open with this account
     if (selectedAccountModal && (selectedAccountModal.account_name || '').toLowerCase() === trimmed.toLowerCase()) {
@@ -1026,6 +1036,7 @@ function ReportsPageContent() {
       window.dispatchEvent(new Event('accounts_updated'));
     }
     setAccountsVersion(v => v + 1);
+    setCoaFeedback({ type: 'success', message: `Deleted "${trimmed}" from Book of Accounts.` });
     fetchReport();
 
     setIsDeletingAccount(false);
@@ -5317,6 +5328,20 @@ function ReportsPageContent() {
                   This account will be removed from voucher selection dropdowns and financial report categories.
                 </div>
               )}
+
+              <div className="space-y-1.5 pt-1">
+                <label className="block text-xs text-neutral-600 dark:text-neutral-300">
+                  To confirm, type <strong className="font-mono text-neutral-900 dark:text-white select-all">{accountToDelete.name}</strong> below:
+                </label>
+                <input
+                  type="text"
+                  value={deleteConfirmInput}
+                  onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                  placeholder={accountToDelete.name}
+                  autoFocus
+                  className="w-full px-3 py-2 rounded-xl border border-outline-variant/70 bg-white dark:bg-neutral-800 text-xs font-mono text-neutral-900 dark:text-white outline-none focus:border-rose-500"
+                />
+              </div>
             </div>
 
             {/* Footer */}
@@ -5331,9 +5356,10 @@ function ReportsPageContent() {
               </button>
               <button
                 type="button"
-                disabled={isDeletingAccount}
+                disabled={isDeletingAccount || deleteConfirmInput.trim() !== accountToDelete.name.trim()}
                 onClick={handleConfirmDeleteAccount}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-50 disabled:cursor-not-allowed text-white shadow-xs hover:shadow-md transition-all cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-rose-600 hover:bg-rose-700 disabled:opacity-40 disabled:cursor-not-allowed text-white shadow-xs hover:shadow-md transition-all cursor-pointer"
+                title={deleteConfirmInput.trim() !== accountToDelete.name.trim() ? `Type "${accountToDelete.name}" to enable delete` : 'Confirm Delete'}
               >
                 {isDeletingAccount ? (
                   <>

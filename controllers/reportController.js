@@ -6120,6 +6120,15 @@ export const deleteChartOfAccountItem = async (req, res, next) => {
     if (!rawTitle) {
       return res.status(400).json({ success: false, message: 'Account title is required.' });
     }
+
+    const confirmedName = String(req.query.confirmed_name || req.body?.confirmed_name || '').trim();
+    if (confirmedName !== rawTitle) {
+      return res.status(400).json({
+        success: false,
+        message: `Please type "${rawTitle}" exactly to confirm deletion.`
+      });
+    }
+
     const result = await pool.query(
       'DELETE FROM chart_of_accounts WHERE LOWER(TRIM(account_title)) = LOWER(TRIM($1))',
       [rawTitle]
