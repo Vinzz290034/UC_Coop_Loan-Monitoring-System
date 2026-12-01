@@ -3445,6 +3445,22 @@ export const getFinancialStatementReport = async (req, res, next) => {
       inv_bsname: 'Merchandise Inventory - BSNAME',
     };
 
+    const BUILTIN_INVENTORY_KEYS = new Set(Object.values(INVENTORY_LABELS).map(v => v.toLowerCase()));
+    const extraInvStores = new Map();
+    const getExtraInvStore = (rawTitle) => {
+      const cleanTitle = String(rawTitle || '').trim();
+      const key = cleanTitle.toLowerCase();
+      if (!extraInvStores.has(key)) {
+        extraInvStores.set(key, {
+          title: cleanTitle,
+          current: Array(12).fill(0),
+          previous: Array(12).fill(0),
+          transactions: []
+        });
+      }
+      return extraInvStores.get(key);
+    };
+
     const BASELINE_LABELS = {
       cash_in_vault: 'Cash in Vault',
       cib_bdo: 'CIB - BDO',
@@ -3728,33 +3744,65 @@ export const getFinancialStatementReport = async (req, res, next) => {
         stores.furnitures_fixtures.transactions.push(tx);
       }
 
-      // Merchandise inventory purchases (starting October / month index >= 9)
-      if (d.getMonth() >= 9) {
-        if (text.includes('type c')) {
-          stores.inv_type_c.transactions.push(tx);
-        } else if (text.includes('type a&b') || text.includes('type a & b') || text.includes('type a') || text.includes('type b')) {
-          stores.inv_type_ab.transactions.push(tx);
-        } else if (text.includes('gala')) {
-          stores.inv_gala.transactions.push(tx);
-        } else if (text.includes('pe uniform') || /\bpe\b/.test(text)) {
-          stores.inv_pe.transactions.push(tx);
-        } else if (text.includes('ppe')) {
-          stores.inv_ppe.transactions.push(tx);
-        } else if (text.includes('rice')) {
-          stores.inv_rice.transactions.push(tx);
-        } else if (text.includes('soap') || text.includes('detergent')) {
-          stores.inv_soap.transactions.push(tx);
-        } else if (text.includes('accessor') || text.includes('belt') || text.includes('buckle') || text.includes('insignia')) {
-          stores.inv_accessories.transactions.push(tx);
-        } else if (text.includes('rotc')) {
-          stores.inv_rotc.transactions.push(tx);
-        } else if (text.includes('hardbound')) {
-          stores.inv_hardbound.transactions.push(tx);
-        } else if (text.includes('plotting')) {
-          stores.inv_plotting.transactions.push(tx);
-        } else if (text.includes('bsname')) {
-          stores.inv_bsname.transactions.push(tx);
-        }
+      // Merchandise inventory purchases (starting October / month index >= 9 for opening-balance lines)
+      const matchBuiltinInventoryKey = (s) => {
+        if (s.includes('type c')) return 'inv_type_c';
+        if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
+        if (s.includes('gala')) return 'inv_gala';
+        if (s.includes('pe uniform') || /\bpe\b/.test(s)) return 'inv_pe';
+        if (s.includes('ppe')) return 'inv_ppe';
+        if (s.includes('rice')) return 'inv_rice';
+        if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
+        if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia')) return 'inv_accessories';
+        if (s.includes('rotc')) return 'inv_rotc';
+        if (s.includes('hardbound')) return 'inv_hardbound';
+        if (s.includes('plotting')) return 'inv_plotting';
+        if (s.includes('bsname')) return 'inv_bsname';
+        return null;
+      };
+
+      const matchedBuiltinInv = d.getMonth() >= 9 ? matchBuiltinInventoryKey(text) : null;
+      if (matchedBuiltinInv) {
+        stores[matchedBuiltinInv].transactions.push(tx);
+      }
+
+      // Also inspect Check Voucher detail lines for additional Merchandise Inventory accounts (e.g. Pershing Cap, Lanyard, Shoes, etc.)
+      let cvDetails = cv.details;
+      if (typeof cvDetails === 'string') {
+        try { cvDetails = JSON.parse(cvDetails); } catch { cvDetails = []; }
+      }
+      if (Array.isArray(cvDetails) && cvDetails.length > 0) {
+        cvDetails.forEach((det) => {
+          const detAcc = String(det?.book_of_account || det?.description || '').trim();
+          const detLower = detAcc.toLowerCase();
+          const detAmt = Math.abs(parseFloat(String(det?.amount ?? det?.debit ?? 0)) || 0);
+          const isCreditLine = det?.is_credit === true || det?.isAutoCredit === true || (parseFloat(String(det?.amount ?? 0)) || 0) < 0;
+          if (!detAcc || detAmt <= 0 || isCreditLine) return;
+
+          const builtinKey = matchBuiltinInventoryKey(detLower);
+          if (builtinKey) {
+            if (d.getMonth() >= 9 && !matchedBuiltinInv) {
+              stores[builtinKey].transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
+            }
+            return;
+          }
+
+          let extraTitle = null;
+          if (/^(merchandise\s*)?inventory\s*-\s*/i.test(detAcc)) {
+            const suffix = detAcc.replace(/^(merchandise\s*)?inventory\s*-\s*/i, '').trim();
+            extraTitle = suffix ? `Merchandise Inventory - ${suffix}` : detAcc;
+          } else if (/(pershing|lanyard|shoes|columbary|handbag|hardhat|goggles|coverall|id\s*case)/i.test(detLower) && !/^cos\b/i.test(detLower)) {
+            extraTitle = `Merchandise Inventory - ${detAcc}`;
+          }
+
+          if (extraTitle && !BUILTIN_INVENTORY_KEYS.has(extraTitle.toLowerCase())) {
+            getExtraInvStore(extraTitle).transactions.push({
+              ...tx,
+              amount: detAmt,
+              particulars: det?.remarks || detAcc
+            });
+          }
+        });
       }
     });
 
@@ -4001,6 +4049,16 @@ export const getFinancialStatementReport = async (req, res, next) => {
                 line('Merchandise Inventory - Hardbound', 'Hardbound thesis book and bindery inventory.', stores.inv_hardbound),
                 line('Merchandise Inventory - Plotting Sheet', 'Plotting sheets and nautical supplies.', stores.inv_plotting),
                 line('Merchandise Inventory - BSNAME', 'BSNAME specialized department uniform inventory.', stores.inv_bsname),
+                ...Array.from(extraInvStores.values())
+                  .sort((a, b) => a.title.localeCompare(b.title))
+                  .map(st =>
+                    line(
+                      st.title,
+                      'Additional merchandise inventory purchases (net value included in Inventory Purchases less Cost of Sales below).',
+                      st,
+                      true
+                    )
+                  ),
                 line('Inventory Purchases less Cost of Sales (Current Year)', 'Stock bought during the year minus the cost of merchandise already sold (units sold x Sales Registry cost price).', stores.inv_net_movement, false)
               ]
             },
