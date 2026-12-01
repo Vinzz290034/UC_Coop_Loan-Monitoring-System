@@ -975,7 +975,7 @@ export const updateMemberStatus = async (req, res, next) => {
   const client = await pool.connect();
   try {
     const { id } = req.params;
-    const { status, remarks } = req.body;
+    const { status, remarks, membership_type, regularization_date, effective_date } = req.body;
 
     if (!status || !['active', 'dormant', 'withdrawn', 'suspended', 'inactive', 'pending', 'approved', 'disapproved'].includes(status)) {
       return res.status(400).json({
@@ -984,11 +984,26 @@ export const updateMemberStatus = async (req, res, next) => {
       });
     }
 
+    if (membership_type && !['Regular', 'Associate'].includes(membership_type)) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Invalid membership type. Must be Regular or Associate.' }
+      });
+    }
+
+    const rawRegDate = (regularization_date || effective_date) ? String(regularization_date || effective_date).trim() : null;
+    const regDateVal = rawRegDate && !isNaN(new Date(rawRegDate).getTime()) ? rawRegDate : null;
+
+    await client.query('ALTER TABLE members ADD COLUMN IF NOT EXISTS regularization_date DATE;').catch(() => {});
+
     // Start transaction
     await client.query('BEGIN');
 
-    // 1. Fetch current status
-    const currentMemberResult = await client.query('SELECT status FROM members WHERE id = $1 FOR UPDATE', [id]);
+    // 1. Fetch current status, membership_type & regularization_date (never touches created_at)
+    const currentMemberResult = await client.query(
+      'SELECT status, membership_type, regularization_date FROM members WHERE id = $1 FOR UPDATE',
+      [id]
+    );
     if (currentMemberResult.rowCount === 0) {
       await client.query('ROLLBACK');
       return res.status(404).json({
@@ -998,34 +1013,69 @@ export const updateMemberStatus = async (req, res, next) => {
     }
 
     const previousStatus = currentMemberResult.rows[0].status;
+    const previousMembership = currentMemberResult.rows[0].membership_type;
+    const previousRegDate = currentMemberResult.rows[0].regularization_date
+      ? new Date(currentMemberResult.rows[0].regularization_date).toISOString().split('T')[0]
+      : null;
 
-    // If status hasn't changed, return early
-    if (previousStatus === status) {
-      await client.query('COMMIT');
-      return res.status(200).json({
-        success: true,
-        message: `Member status is already ${status}.`
+    const statusChanged = previousStatus !== status;
+    const membershipChanged = Boolean(membership_type && membership_type !== previousMembership);
+    const regDateChanged = Boolean(regDateVal && regDateVal !== previousRegDate);
+
+    if (['withdrawn', 'dormant'].includes(status) && membership_type === 'Regular' && previousMembership !== 'Regular') {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        error: {
+          message: 'Withdrawn or Dormant members cannot become Regular Members. Change status to Active or Pending Review first.'
+        }
       });
     }
 
-    // 2. Update status & sync is_verified and profile_completed flags
+    // If nothing changed, return early
+    if (!statusChanged && !membershipChanged && !regDateChanged) {
+      await client.query('COMMIT');
+      return res.status(200).json({
+        success: true,
+        message: `Member status is already ${status}.`,
+        data: currentMemberResult.rows[0]
+      });
+    }
+
+    // 2. Update status, membership_type, regularization_date & sync flags (preserving created_at Join Date)
     const updateRes = await client.query(
-      "UPDATE members SET status = $1::text::varchar, is_verified = (CASE WHEN $1::text::varchar IN ('approved', 'active') THEN true ELSE false END), profile_completed = (CASE WHEN $1::text::varchar IN ('approved', 'active') THEN true ELSE profile_completed END), updated_at = CURRENT_TIMESTAMP WHERE id = $2 RETURNING *",
-      [status, id]
+      `UPDATE members
+       SET status = $1::text::varchar,
+           membership_type = COALESCE($2::text::varchar, membership_type),
+           regularization_date = COALESCE($3::date, regularization_date),
+           is_verified = (CASE WHEN $1::text::varchar IN ('approved', 'active') THEN true ELSE false END),
+           profile_completed = (CASE WHEN $1::text::varchar IN ('approved', 'active') THEN true ELSE profile_completed END),
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4
+       RETURNING *`,
+      [status, membership_type || null, regDateVal, id]
     );
 
-    // 3. Log status change
+    // 3. Log change
+    const extraNotes = [
+      membershipChanged ? `Membership: ${previousMembership || 'Regular'} -> ${membership_type}` : null,
+      regDateChanged ? `Effective Date: ${regDateVal}` : null,
+    ].filter(Boolean);
+    const combinedRemarks = [remarks || null, extraNotes.length > 0 ? extraNotes.join(' | ') : null]
+      .filter(Boolean)
+      .join(' — ');
+
     await client.query(
       `INSERT INTO member_status_logs (member_id, previous_status, new_status, changed_by, remarks)
        VALUES ($1, $2, $3, $4, $5)`,
-      [id, previousStatus, status, req.user.id, remarks || null]
+      [id, previousStatus, status, req.user.id, combinedRemarks || 'Updated account status']
     );
 
     await client.query('COMMIT');
 
     res.status(200).json({
       success: true,
-      message: `Member status successfully updated from ${previousStatus} to ${status}.`,
+      message: `Member account updated successfully.`,
       data: updateRes.rows[0]
     });
   } catch (error) {

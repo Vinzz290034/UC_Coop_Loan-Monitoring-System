@@ -96,6 +96,34 @@ const cellDateIso = (sheet, r, c) => {
   return parseExcelDate(cellVal(sheet, r, c));
 };
 
+const MEMBERSHIP_MONTH_MAP = {
+  jan: 1, january: 1, feb: 2, february: 2, mar: 3, march: 3,
+  apr: 4, april: 4, may: 5, jun: 6, june: 6,
+  jul: 7, july: 7, aug: 8, august: 8, sep: 9, sept: 9, september: 9,
+  oct: 10, october: 10, nov: 11, november: 11, dec: 12, december: 12,
+};
+
+/**
+ * Parses DATE OF MEMBERSHIP from either a 3-column [Day | Month | Year] layout
+ * (falling back to day 1 when day text is non-numeric) or a single date cell.
+ */
+const parseMembershipDate = (sheet, r, dateOfMembershipCol) => {
+  if (dateOfMembershipCol === -1) return null;
+  const rawC0 = cleanStr(cellVal(sheet, r, dateOfMembershipCol));
+  const rawC1 = cleanStr(cellVal(sheet, r, dateOfMembershipCol + 1));
+  const rawC2 = cleanStr(cellVal(sheet, r, dateOfMembershipCol + 2));
+  const yrNum = /^\d{4}$/.test(rawC2) ? parseInt(rawC2, 10) : 0;
+  const moFromName = MEMBERSHIP_MONTH_MAP[rawC1.toLowerCase()];
+  const moFromNum = /^\d{1,2}$/.test(rawC1) ? parseInt(rawC1, 10) : 0;
+  const moNum = moFromName || (moFromNum >= 1 && moFromNum <= 12 ? moFromNum : 0);
+  if (yrNum >= 1900 && yrNum <= 2100 && moNum >= 1 && moNum <= 12) {
+    const parsedDay = /^\d{1,2}$/.test(rawC0) ? parseInt(rawC0, 10) : 1;
+    const dayNum = parsedDay >= 1 && parsedDay <= 31 ? parsedDay : 1;
+    return `${yrNum}-${String(moNum).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+  }
+  return cellDateIso(sheet, r, dateOfMembershipCol);
+};
+
 // Helper: Safely calculate maturity date as YYYY-MM-DD
 const calcMaturityDate = (loanDateStr, endTermDateStr, termsVal) => {
   if (endTermDateStr) return endTermDateStr;
@@ -1148,7 +1176,8 @@ export const importMembersRegistry = async (req, res, next) => {
       email: -1,
       phone: -1,
       address: -1,
-      dateOfBirth: -1
+      dateOfBirth: -1,
+      dateOfMembership: -1
     };
 
     for (let r = 0; r <= Math.min(10, range.e.r); r++) {
@@ -1169,6 +1198,7 @@ export const importMembersRegistry = async (req, res, next) => {
         else if (compact === 'CONTACTNO' || compact === 'CONTACTNUMBER' || compact === 'MOBILE' || compact === 'MOBILENO' || compact === 'PHONE' || compact === 'PHONENO') colMap.phone = c;
         else if (compact === 'ADDRESS' || compact === 'RESIDENCE' || compact === 'HOMEADDRESS') colMap.address = c;
         else if (compact === 'BIRTHDATE' || compact === 'BIRTHDAY' || compact === 'DATEOFBIRTH' || compact === 'DOB') colMap.dateOfBirth = c;
+        else if (compact === 'DATEOFMEMBERSHIP' || compact === 'MEMBERSHIPDATE' || compact === 'JOINDATE' || compact === 'DATEJOINED') colMap.dateOfMembership = c;
       }
 
       if (colMap.lastName !== -1 && colMap.firstName !== -1) {
@@ -1270,6 +1300,9 @@ export const importMembersRegistry = async (req, res, next) => {
       let addressVal = colMap.address !== -1 ? cleanStr(cellVal(sheet, r, colMap.address)) : null;
       let dobVal = colMap.dateOfBirth !== -1 ? cellDateIso(sheet, r, colMap.dateOfBirth) : null;
 
+      // Parse DATE OF MEMBERSHIP (supports 3-column Day | Month | Year like [15 | Dec | 2014] OR single date cell)
+      let membershipDateVal = parseMembershipDate(sheet, r, colMap.dateOfMembership);
+
       // Skip rows without first or last name
       if (!rawFirstName || !rawLastName || rawFirstName.toUpperCase().includes('NAME') || rawLastName.toUpperCase().includes('NAME')) {
         continue;
@@ -1330,11 +1363,11 @@ export const importMembersRegistry = async (req, res, next) => {
           `INSERT INTO members (
             user_id, member_no, first_name, last_name, middle_name,
             membership_type, tin, address, date_of_birth, age,
-            gender, civil_status, email, phone, status, profile_completed
+            gender, civil_status, email, phone, status, profile_completed, created_at
           ) VALUES (
             $1, $2, $3, $4, $5,
             $6, $7, $8, $9, $10,
-            $11, $12, $13, $14, $15, false
+            $11, $12, $13, $14, $15, false, COALESCE($16::timestamptz, CURRENT_TIMESTAMP)
           ) RETURNING id, user_id, member_no, first_name, last_name, middle_name, membership_type, tin`,
           [
             newUserId,
@@ -1351,7 +1384,8 @@ export const importMembersRegistry = async (req, res, next) => {
             civilStatusVal,
             emailVal,
             phoneVal,
-            targetStatus
+            targetStatus,
+            membershipDateVal
           ]
         );
         if (insertedRes.rows.length > 0) {
@@ -1429,6 +1463,11 @@ export const importMembersRegistry = async (req, res, next) => {
       if (colMap.dateOfBirth !== -1 && dobVal) {
         setClauses.push(`date_of_birth = $${paramIdx++}`);
         queryParams.push(dobVal);
+      }
+
+      if (colMap.dateOfMembership !== -1 && membershipDateVal) {
+        setClauses.push(`created_at = $${paramIdx++}::timestamptz`);
+        queryParams.push(membershipDateVal);
       }
 
       if (colMap.age !== -1 && ageVal !== null) {
@@ -1558,7 +1597,8 @@ export const previewMembersRegistry = async (req, res, next) => {
       email: -1,
       phone: -1,
       address: -1,
-      dateOfBirth: -1
+      dateOfBirth: -1,
+      dateOfMembership: -1
     };
 
     for (let r = 0; r <= Math.min(10, range.e.r); r++) {
@@ -1579,6 +1619,7 @@ export const previewMembersRegistry = async (req, res, next) => {
         else if (compact === 'CONTACTNO' || compact === 'CONTACTNUMBER' || compact === 'MOBILE' || compact === 'MOBILENO' || compact === 'PHONE' || compact === 'PHONENO') colMap.phone = c;
         else if (compact === 'ADDRESS' || compact === 'RESIDENCE' || compact === 'HOMEADDRESS') colMap.address = c;
         else if (compact === 'BIRTHDATE' || compact === 'BIRTHDAY' || compact === 'DATEOFBIRTH' || compact === 'DOB') colMap.dateOfBirth = c;
+        else if (compact === 'DATEOFMEMBERSHIP' || compact === 'MEMBERSHIPDATE' || compact === 'JOINDATE' || compact === 'DATEJOINED') colMap.dateOfMembership = c;
       }
       if (colMap.lastName !== -1 && colMap.firstName !== -1) {
         headerRow = r;
@@ -1654,6 +1695,7 @@ export const previewMembersRegistry = async (req, res, next) => {
 
       const addressVal = colMap.address !== -1 ? (cleanStr(cellVal(sheet, r, colMap.address)) || null) : null;
       const dobVal = colMap.dateOfBirth !== -1 ? cellDateIso(sheet, r, colMap.dateOfBirth) : null;
+      const membershipDateVal = parseMembershipDate(sheet, r, colMap.dateOfMembership);
 
       const targetMember = existingMembersRes.rows.find(m => {
         const dbLast = cleanToken(m.ln);
@@ -1681,6 +1723,7 @@ export const previewMembersRegistry = async (req, res, next) => {
         phone: phoneVal,
         address: addressVal,
         dateOfBirth: dobVal,
+        joinDate: membershipDateVal,
         isExisting: Boolean(targetMember),
         existingMemberId: targetMember?.id || null,
         hasUserAccount: Boolean(targetMember?.valid_user_id),
@@ -1795,6 +1838,7 @@ export const executeMembersRegistryImport = async (req, res, next) => {
       const phoneVal = row.phone ? cleanStr(row.phone) : null;
       const addressVal = row.address ? cleanStr(row.address) : null;
       const dobVal = row.dateOfBirth ? cleanStr(row.dateOfBirth) : null;
+      const joinDateVal = row.joinDate ? cleanStr(row.joinDate) : null;
 
       await client.query('SAVEPOINT sp_member');
       try {
@@ -1827,11 +1871,11 @@ export const executeMembersRegistryImport = async (req, res, next) => {
             `INSERT INTO members (
               user_id, member_no, first_name, last_name, middle_name,
               membership_type, tin, address, date_of_birth, age,
-              gender, civil_status, email, phone, status, is_verified, profile_completed
+              gender, civil_status, email, phone, status, created_at, is_verified, profile_completed
             ) VALUES (
               $1, $2, $3, $4, $5,
               $6, $7, $8, $9, $10,
-              $11, $12, $13, $14, $15, false, false
+              $11, $12, $13, $14, $15, COALESCE($16::timestamptz, CURRENT_TIMESTAMP), false, false
             ) RETURNING id, user_id, member_no, first_name, last_name, middle_name, membership_type, tin`,
             [
               newUser.id,
@@ -1848,7 +1892,8 @@ export const executeMembersRegistryImport = async (req, res, next) => {
               civilStatusVal,
               emailVal,
               phoneVal,
-              rowStatus
+              rowStatus,
+              joinDateVal || null
             ]
           );
 
@@ -1957,6 +2002,10 @@ export const executeMembersRegistryImport = async (req, res, next) => {
         if (phoneVal) {
           setClauses.push(`phone = $${paramIdx++}`);
           queryParams.push(phoneVal);
+        }
+        if (joinDateVal) {
+          setClauses.push(`created_at = $${paramIdx++}::timestamptz`);
+          queryParams.push(joinDateVal);
         }
 
         if (setClauses.length > 0) {

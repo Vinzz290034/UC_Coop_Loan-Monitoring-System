@@ -173,9 +173,13 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
 
   // Update status state
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
-  const [newStatus, setNewStatus] = useState<'active' | 'withdrawn' | 'pending' | 'approved' | 'disapproved'>('active');
+  const [newStatus, setNewStatus] = useState<'active' | 'dormant' | 'withdrawn' | 'pending' | 'approved' | 'disapproved'>('active');
+  const [newMembershipType, setNewMembershipType] = useState<'Regular' | 'Associate'>('Regular');
+  const [newRegularizationDate, setNewRegularizationDate] = useState('');
   const [isStatusSelectOpen, setIsStatusSelectOpen] = useState(false);
   const statusSelectRef = useRef<HTMLDivElement>(null);
+  const [isMembershipSelectOpen, setIsMembershipSelectOpen] = useState(false);
+  const membershipSelectRef = useRef<HTMLDivElement>(null);
   const [statusRemarks, setStatusRemarks] = useState('');
   const [statusError, setStatusError] = useState<string | null>(null);
   const [updatingStatus, setUpdatingStatus] = useState(false);
@@ -185,9 +189,15 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
       if (statusSelectRef.current && !statusSelectRef.current.contains(e.target as Node)) {
         setIsStatusSelectOpen(false);
       }
+      if (membershipSelectRef.current && !membershipSelectRef.current.contains(e.target as Node)) {
+        setIsMembershipSelectOpen(false);
+      }
     };
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setIsStatusSelectOpen(false);
+      if (e.key === 'Escape') {
+        setIsStatusSelectOpen(false);
+        setIsMembershipSelectOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleEsc);
@@ -406,21 +416,32 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
 
   const handleStatusChangeSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!statusRemarks) {
-      setStatusError('Remarks are required for audit trail.');
+    if (
+      ['withdrawn', 'dormant'].includes(newStatus) &&
+      newMembershipType === 'Regular' &&
+      member?.membership_type !== 'Regular'
+    ) {
+      setStatusError('Withdrawn or Dormant members cannot become Regular Members. Change status to Active or Pending Review first.');
       return;
     }
-
     setStatusError(null);
     setUpdatingStatus(true);
 
     try {
+      const existingRegDate = member?.regularization_date
+        ? String(member.regularization_date).slice(0, 10)
+        : '';
+      const shouldSendRegDate =
+        newRegularizationDate &&
+        newRegularizationDate !== existingRegDate &&
+        (newMembershipType === 'Regular' || member?.membership_type === 'Regular');
+
       await api.patch(`/members/${memberId}/status`, {
         status: newStatus,
-        remarks: statusRemarks,
+        membership_type: newMembershipType,
+        regularization_date: shouldSendRegDate ? newRegularizationDate : undefined,
       });
       setIsStatusModalOpen(false);
-      setStatusRemarks('');
       fetchProfileAndBalances();
     } catch (err: any) {
       setStatusError(err.response?.data?.error?.message || err.response?.data?.message || 'Failed to update status.');
@@ -619,6 +640,20 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                 {member.membership_type === 'Associate' ? 'Associate Member' : 'Regular Member'}
               </span>
             </div>
+            {member.regularization_date && (
+              <div className="flex items-center gap-3">
+                <span className="font-bold text-neutral-600 dark:text-neutral-400 w-24">
+                  {member.membership_type === 'Regular' ? 'Regularized:' : 'Effective Date:'}
+                </span>
+                <span className="text-on-surface dark:text-white font-semibold">
+                  {new Date(`${String(member.regularization_date).slice(0, 10)}T00:00:00`).toLocaleDateString('en-US', {
+                    month: 'short',
+                    day: 'numeric',
+                    year: 'numeric',
+                  })}
+                </span>
+              </div>
+            )}
             <div className="flex items-center gap-3">
               <span className="font-bold text-neutral-600 dark:text-neutral-400 w-24">Title:</span>
               <span className="text-on-surface dark:text-white font-semibold">{member.title || <span className="italic text-neutral-600 dark:text-neutral-400/50">Not set</span>}</span>
@@ -671,6 +706,13 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
               <button
                 onClick={() => {
                   setNewStatus(member.status);
+                  setNewMembershipType(member.membership_type === 'Associate' ? 'Associate' : 'Regular');
+                  setNewRegularizationDate(
+                    member.regularization_date
+                      ? String(member.regularization_date).slice(0, 10)
+                      : ''
+                  );
+                  setStatusError(null);
                   setIsStatusModalOpen(true);
                 }}
                 className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 bg-primary dark:bg-secondary text-white dark:text-neutral-950 rounded-full text-xs font-bold hover:shadow-lg transition-all active:scale-95 cursor-pointer"
@@ -1440,7 +1482,10 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                   <button
                     type="button"
                     aria-expanded={isStatusSelectOpen}
-                    onClick={() => setIsStatusSelectOpen((prev) => !prev)}
+                    onClick={() => {
+                      setIsMembershipSelectOpen(false);
+                      setIsStatusSelectOpen((prev) => !prev);
+                    }}
                     className="w-full px-3.5 py-2.5 text-xs bg-white dark:bg-surface border border-outline-variant rounded-xl focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white font-semibold flex items-center justify-between gap-2 cursor-pointer"
                   >
                     <span>
@@ -1449,6 +1494,7 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                         approved: 'Approved',
                         disapproved: 'Disapproved',
                         active: 'Active',
+                        dormant: 'Dormant',
                         withdrawn: 'Withdrawn',
                       } as Record<string, string>)[newStatus] || 'Active'}
                     </span>
@@ -1460,7 +1506,7 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                   </button>
 
                   <div
-                    className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${
+                    className={`absolute left-0 right-0 mt-1.5 z-50 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${
                       isStatusSelectOpen
                         ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
                         : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
@@ -1471,6 +1517,7 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                       { value: 'approved' as const, label: 'Approved' },
                       { value: 'disapproved' as const, label: 'Disapproved' },
                       { value: 'active' as const, label: 'Active' },
+                      { value: 'dormant' as const, label: 'Dormant' },
                       { value: 'withdrawn' as const, label: 'Withdrawn' },
                     ].map((opt) => {
                       const selected = newStatus === opt.value;
@@ -1480,6 +1527,9 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                           type="button"
                           onClick={() => {
                             setNewStatus(opt.value);
+                            if (['withdrawn', 'dormant'].includes(opt.value) && member?.membership_type === 'Associate') {
+                              setNewMembershipType('Associate');
+                            }
                             setIsStatusSelectOpen(false);
                           }}
                           className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
@@ -1497,16 +1547,92 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="font-label text-xs text-neutral-600 dark:text-neutral-400 px-1">Remarks / Reasoning *</label>
-                <textarea
-                  required
-                  value={statusRemarks}
-                  onChange={(e) => setStatusRemarks(e.target.value)}
-                  placeholder="State the audit logs remark (e.g., annual renewal, delinquency lock)"
-                  rows={4}
-                  className="w-full px-3.5 py-2.5 text-xs bg-white dark:bg-surface border border-outline-variant rounded-xl focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white resize-none"
-                />
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5" ref={membershipSelectRef}>
+                  <label className="font-label text-xs text-neutral-600 dark:text-neutral-400 px-1">Membership Type</label>
+                  <div className="relative">
+                    <button
+                      type="button"
+                      aria-expanded={isMembershipSelectOpen}
+                      onClick={() => {
+                        setIsStatusSelectOpen(false);
+                        setIsMembershipSelectOpen((prev) => !prev);
+                      }}
+                      className="w-full px-3.5 py-2.5 text-xs bg-white dark:bg-surface border border-outline-variant rounded-xl focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white font-semibold flex items-center justify-between gap-2 cursor-pointer"
+                    >
+                      <span>{newMembershipType === 'Associate' ? 'Associate Member' : 'Regular Member'}</span>
+                      <ChevronDown
+                        className={`w-4 h-4 text-primary dark:text-secondary transition-transform duration-200 ${
+                          isMembershipSelectOpen ? 'rotate-180' : 'rotate-0'
+                        }`}
+                      />
+                    </button>
+
+                    <div
+                      className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${
+                        isMembershipSelectOpen
+                          ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
+                          : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
+                      }`}
+                    >
+                      {[
+                        { value: 'Regular' as const, label: 'Regular Member' },
+                        { value: 'Associate' as const, label: 'Associate Member' },
+                      ].map((opt) => {
+                        const selected = newMembershipType === opt.value;
+                        const isRegularBlocked =
+                          opt.value === 'Regular' &&
+                          ['withdrawn', 'dormant'].includes(newStatus) &&
+                          member?.membership_type !== 'Regular';
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={isRegularBlocked}
+                            onClick={() => {
+                              if (isRegularBlocked) return;
+                              setNewMembershipType(opt.value);
+                              setIsMembershipSelectOpen(false);
+                            }}
+                            title={
+                              isRegularBlocked
+                                ? 'Change status to Active or Pending Review first to become a Regular Member'
+                                : undefined
+                            }
+                            className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors ${
+                              isRegularBlocked
+                                ? 'opacity-40 cursor-not-allowed text-neutral-400'
+                                : selected
+                                ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary cursor-pointer'
+                                : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer'
+                            }`}
+                          >
+                            <span>{opt.label}</span>
+                            {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {['withdrawn', 'dormant'].includes(newStatus) && member?.membership_type !== 'Regular' && (
+                    <p className="text-[10px] text-amber-600 dark:text-amber-400 px-1">
+                      Change status to Active or Pending Review first to promote to Regular Member.
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-label text-xs text-neutral-600 dark:text-neutral-400 px-1">
+                    Effective / Regularization Date
+                  </label>
+                  <input
+                    type="date"
+                    disabled={newMembershipType !== 'Regular' && member?.membership_type !== 'Regular'}
+                    value={newRegularizationDate}
+                    onChange={(e) => setNewRegularizationDate(e.target.value)}
+                    className="w-full px-3.5 py-2.5 text-xs bg-white dark:bg-surface border border-outline-variant rounded-xl focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                </div>
               </div>
 
               <div className="pt-4 flex items-center justify-end gap-3">
