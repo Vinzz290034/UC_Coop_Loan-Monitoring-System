@@ -6009,55 +6009,12 @@ function CollectionPageContent() {
               {/* Dynamic Fields for Sales & Services */}
               {(editFormData.tab === 'sales_services' || editFormData.tab === 'sales' || editFormData.tab === 'services') && (
                 <div className="p-3.5 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-300/60 dark:border-emerald-800/40 space-y-3">
-                  <div className="flex items-center justify-between pb-2 border-b border-emerald-200/60 dark:border-emerald-800/40">
-                    <span className="text-[11px] font-bold uppercase text-emerald-900 dark:text-emerald-300">
-                      Transaction Type
-                    </span>
-                    <div className="flex items-center gap-1.5 p-0.5 rounded-xl bg-emerald-100/70 dark:bg-emerald-900/40 border border-emerald-300/40 dark:border-emerald-700/40 text-[11px]">
-                      <button
-                        type="button"
-                        onClick={() => setEditFormData((prev: any) => ({ ...prev, sales_service_type: 'merchandise' }))}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                          editFormData.sales_service_type !== 'service'
-                            ? 'bg-white dark:bg-neutral-800 text-emerald-950 dark:text-emerald-200 shadow-2xs'
-                            : 'text-emerald-800 dark:text-emerald-300 hover:text-emerald-950'
-                        }`}
-                      >
-                        <span>Store Merchandise / Sales</span>
-                        {(editFormData.items || []).some((it: any) => String(it.item || '').trim() || (parseFloat(String(it.selling_price)) || 0) > 0) && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[9.5px] bg-emerald-600 text-white font-mono">
-                            {(editFormData.items || []).filter((it: any) => String(it.item || '').trim() || (parseFloat(String(it.selling_price)) || 0) > 0).length}
-                          </span>
-                        )}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditFormData((prev: any) => ({ ...prev, sales_service_type: 'service' }))}
-                        className={`px-2.5 py-1 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                          editFormData.sales_service_type === 'service'
-                            ? 'bg-white dark:bg-neutral-800 text-emerald-950 dark:text-emerald-200 shadow-2xs'
-                            : 'text-emerald-800 dark:text-emerald-300 hover:text-emerald-950'
-                        }`}
-                      >
-                        <span>Coop Services / Fees</span>
-                        {(editFormData.service_items || []).some((it: any) => String(it.item || '').trim() || (parseFloat(String(it.selling_price)) || 0) > 0) && (
-                          <span className="px-1.5 py-0.2 rounded-full text-[9.5px] bg-amber-600 text-white font-mono">
-                            {(editFormData.service_items || []).filter((it: any) => String(it.item || '').trim() || (parseFloat(String(it.selling_price)) || 0) > 0).length}
-                          </span>
-                        )}
-                      </button>
-                    </div>
-                  </div>
-
-                  {editFormData.sales_service_type !== 'service' ? (
+                  <div className="space-y-5">
                     <div className="space-y-3 pt-1">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-emerald-200/60 dark:border-emerald-800/40">
                         <div>
                           <span className="text-[11px] font-bold uppercase text-emerald-900 dark:text-emerald-300 block">
                             Merchandise Items &amp; Sales Breakdown
-                          </span>
-                          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400">
-                            Enter item name, category, size, quantity, cost, and selling price. Revenue and gross profit are calculated automatically.
                           </span>
                         </div>
                         {!isEditLocked && (
@@ -6261,13 +6218,13 @@ function CollectionPageContent() {
                           </div>
                           <div className="flex items-center gap-4 text-right">
                             <div>
-                              <span className="text-[10px] text-neutral-500 dark:text-neutral-400 uppercase font-bold block">Total Revenue</span>
+                              <span className="text-[10px] text-neutral-500 dark:text-neutral-400 uppercase font-bold block">Revenue</span>
                               <span className="text-sm font-mono font-extrabold text-neutral-900 dark:text-white">
                                 ₱{(editFormData.items || []).reduce((acc: number, it: any) => acc + ((parseFloat(String(it.quantity)) || 0) * (parseFloat(String(it.selling_price)) || 0)), 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                               </span>
                             </div>
                             <div>
-                              <span className="text-[10px] text-neutral-500 dark:text-neutral-400 uppercase font-bold block">Total Profit</span>
+                              <span className="text-[10px] text-neutral-500 dark:text-neutral-400 uppercase font-bold block">Income</span>
                               <span className="text-sm font-mono font-extrabold text-emerald-600 dark:text-emerald-400">
                                 ₱{(editFormData.items || []).reduce((acc: number, it: any) => {
                                   const q = parseFloat(String(it.quantity)) || 0;
@@ -6281,15 +6238,12 @@ function CollectionPageContent() {
                         </div>
                       </div>
                     </div>
-                  ) : (
-                    <div className="space-y-3 pt-1">
+
+                    <div className="space-y-3 pt-2 border-t border-emerald-200/70 dark:border-emerald-800/50">
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-1 border-b border-emerald-200/60 dark:border-emerald-800/40">
                         <div>
                           <span className="text-[11px] font-bold uppercase text-emerald-900 dark:text-emerald-300 block">
                             Coop Services &amp; Fees Breakdown
-                          </span>
-                          <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400">
-                            Services (Wifi, Water, Locker, Key Duplicate, Photocopying, etc.) are tracked separately and excluded from Merchandise Profit.
                           </span>
                         </div>
                         {!isEditLocked && (
@@ -6445,7 +6399,7 @@ function CollectionPageContent() {
                             </span>
                           </div>
                           <div className="text-right">
-                            <span className="text-[9.5px] font-bold uppercase text-neutral-500 block">Total Service Revenue</span>
+                            <span className="text-[9.5px] font-bold uppercase text-neutral-500 block">Service Revenue</span>
                             <span className="font-mono font-black text-sm text-neutral-900 dark:text-white">
                               ₱{(editFormData.service_items || []).reduce((acc: number, it: any) => {
                                 const q = parseFloat(String(it.quantity)) || 0;
@@ -6457,7 +6411,7 @@ function CollectionPageContent() {
                         </div>
                       </div>
                     </div>
-                  )}
+                  </div>
 
                   {/* Combined Grand Total Receipt Summary */}
                   <div className="pt-2 border-t border-emerald-200/60 dark:border-emerald-800/40 flex flex-wrap items-center justify-between gap-3 text-[11px]">
