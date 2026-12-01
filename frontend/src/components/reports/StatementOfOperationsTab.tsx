@@ -912,12 +912,14 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
           </div>
           <div className="flex items-center gap-4 self-end sm:self-auto">
             <div className="text-right">
-              <div className="text-[10px] uppercase tracking-wider font-bold text-neutral-400">Year to date</div>
+              <div className="text-[10px] uppercase tracking-wider font-bold text-neutral-400">
+                {isYtd ? 'Year to date' : 'This month'}
+              </div>
               <div className={`text-lg font-black font-mono ${isExpense ? 'text-amber-700 dark:text-amber-400' : isRepayment ? 'text-blue-700 dark:text-blue-400' : 'text-emerald-700 dark:text-emerald-400'}`}>
-                {peso(sf.ytd)}
+                {peso(isYtd ? sf.ytd : sf.thisMonth)}
               </div>
               <div className="text-[10px] text-neutral-400 font-mono">
-                {isYtd ? `Full Year: ${peso(sf.ytd)}` : `This month: ${peso(sf.thisMonth)}`}
+                {isYtd ? `Full Year: ${peso(sf.ytd)}` : `Year to date: ${peso(sf.ytd)}`}
               </div>
             </div>
             <ChevronDown className={`w-5 h-5 text-neutral-400 transition-transform duration-300 ease-in-out print:hidden ${isCollapsed ? '' : 'rotate-180'}`} />
