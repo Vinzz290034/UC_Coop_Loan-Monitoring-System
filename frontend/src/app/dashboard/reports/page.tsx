@@ -618,27 +618,53 @@ function ReportsPageContent() {
     let coaGroups: any[] = [];
     const seenCoaTitles = new Set<string>();
     const seenCoaCanonical = new Set<string>();
+    const consumedReportKeys = new Set<string>();
+    const coaByType: Record<string, any[]> = {};
+    const coaTypeOrder: string[] = [];
+
+    const coaThemeFor = (t: string) => {
+      if (CATEGORY_THEMES[t]) return CATEGORY_THEMES[t];
+      const l = t.toLowerCase();
+      if (l.includes('asset')) return CATEGORY_THEMES['Asset'] || CATEGORY_THEMES['Operation'];
+      if (l.includes('liab')) return CATEGORY_THEMES['Liabilities'] || CATEGORY_THEMES['Operation'];
+      if (l.includes('equit')) return CATEGORY_THEMES['Equity'] || CATEGORY_THEMES['Operation'];
+      if (l.includes('income') || l.includes('rev')) return CATEGORY_THEMES['Revenue'] || CATEGORY_THEMES['Operation'];
+      if (l.includes('exp') || l.includes('cost')) return CATEGORY_THEMES['Expense'] || CATEGORY_THEMES['Operation'];
+      return CATEGORY_THEMES['Operation'];
+    };
+
     if (chartOfAccounts.length > 0) {
-      const typeOrder: string[] = [];
-      const byType: Record<string, any[]> = {};
       for (const row of chartOfAccounts) {
         const titleKey = String(row.account_title || '').trim().toLowerCase();
-        if (!titleKey || seenCoaTitles.has(titleKey)) continue;
-        seenCoaTitles.add(titleKey);
-        seenCoaTitles.add(normalizeAccountName(row.account_title).toLowerCase());
-        const canonKey = canonicalAccountMatchKey(row.account_title);
-        if (canonKey) seenCoaCanonical.add(canonKey);
-        const typeLabel = String(row.account_type || 'Other').trim() || 'Other';
-        if (!byType[typeLabel]) {
-          byType[typeLabel] = [];
-          typeOrder.push(typeLabel);
-        }
         const normTitle = normalizeAccountName(row.account_title);
+        const normKey = normTitle.toLowerCase();
+        const canonKey = canonicalAccountMatchKey(row.account_title);
+        if (!titleKey || seenCoaTitles.has(titleKey) || seenCoaTitles.has(normKey) || (canonKey && seenCoaCanonical.has(canonKey))) {
+          continue;
+        }
+        seenCoaTitles.add(titleKey);
+        seenCoaTitles.add(normKey);
+        if (canonKey) seenCoaCanonical.add(canonKey);
+
+        const typeLabel = String(row.account_type || 'Other').trim() || 'Other';
+        if (!coaByType[typeLabel]) {
+          coaByType[typeLabel] = [];
+          coaTypeOrder.push(typeLabel);
+        }
         const existingReport =
-          accountsByName.get(row.account_title.trim().toLowerCase()) ||
-          accountsByName.get(normTitle.toLowerCase()) ||
-          accountsByCanonical.get(canonicalAccountMatchKey(row.account_title));
-        byType[typeLabel].push({
+          accountsByName.get(titleKey) ||
+          accountsByName.get(normKey) ||
+          (canonKey ? accountsByCanonical.get(canonKey) : undefined);
+
+        if (existingReport) {
+          consumedReportKeys.add(titleKey);
+          consumedReportKeys.add(normKey);
+          if (canonKey) consumedReportKeys.add(canonKey);
+          const repNameLower = String(existingReport.account_name || '').trim().toLowerCase();
+          if (repNameLower) consumedReportKeys.add(repNameLower);
+        }
+
+        coaByType[typeLabel].push({
           account_name: row.account_title,
           description: row.description || '',
           category: typeLabel,
@@ -648,47 +674,9 @@ function ReportsPageContent() {
           share_pct: existingReport?.share_pct || '0.0'
         });
       }
-
-      const coaThemeFor = (t: string) => {
-        if (CATEGORY_THEMES[t]) return CATEGORY_THEMES[t];
-        const l = t.toLowerCase();
-        if (l.includes('asset')) return CATEGORY_THEMES['Asset'] || CATEGORY_THEMES['Operation'];
-        if (l.includes('liab')) return CATEGORY_THEMES['Liabilities'] || CATEGORY_THEMES['Operation'];
-        if (l.includes('equit')) return CATEGORY_THEMES['Equity'] || CATEGORY_THEMES['Operation'];
-        if (l.includes('income') || l.includes('rev')) return CATEGORY_THEMES['Revenue'] || CATEGORY_THEMES['Operation'];
-        if (l.includes('exp') || l.includes('cost')) return CATEGORY_THEMES['Expense'] || CATEGORY_THEMES['Operation'];
-        return CATEGORY_THEMES['Operation'];
-      };
-
-      const q = categorySearch.trim().toLowerCase();
-      coaGroups = typeOrder.map(typeLabel => {
-        const allAccts = (byType[typeLabel] || []).filter(a => (Number(a.count) || 0) > 0);
-        const totalSpent = allAccts.reduce((sum, a) => sum + (Number(a.total_amount) || 0), 0);
-        const totalEntries = allAccts.reduce((sum, a) => sum + (Number(a.count) || 0), 0);
-        const filteredAccts = q
-          ? allAccts.filter(a =>
-              a.account_name.toLowerCase().includes(q) ||
-              (a.description || '').toLowerCase().includes(q) ||
-              typeLabel.toLowerCase().includes(q)
-            )
-          : allAccts;
-
-        return {
-          category: typeLabel,
-          label: typeLabel,
-          color: 'emerald',
-          description: `Official imported ${typeLabel} accounts`,
-          theme: coaThemeFor(typeLabel),
-          accounts: filteredAccts,
-          totalAccountsCount: allAccts.length,
-          total_spent: totalSpent,
-          total_entries: totalEntries,
-          isMatch: q ? (typeLabel.toLowerCase().includes(q) || filteredAccts.length > 0) : true
-        };
-      }).filter(g => g.totalAccountsCount > 0);
     }
 
-    // Combine all known accounts
+    // Combine all known accounts (including manually inputted Check Voucher / RF / Collection accounts)
     const allKnownNames = new Set<string>();
     for (const opt of REPLENISHMENT_ACCOUNT_OPTIONS) {
       const norm = normalizeAccountName(opt);
@@ -734,23 +722,78 @@ function ReportsPageContent() {
       groups[cat.value] = [];
     }
 
+    const seenDefaultKeys = new Set<string>();
     for (const name of allKnownNames) {
       const nameLower = name.trim().toLowerCase();
       const canon = canonicalAccountMatchKey(name);
-      if (seenCoaTitles.has(nameLower) || (canon && seenCoaCanonical.has(canon))) {
+      if (
+        seenCoaTitles.has(nameLower) ||
+        consumedReportKeys.has(nameLower) ||
+        (canon && (seenCoaCanonical.has(canon) || consumedReportKeys.has(canon))) ||
+        seenDefaultKeys.has(nameLower) ||
+        (canon && seenDefaultKeys.has(canon))
+      ) {
         continue;
       }
+      seenDefaultKeys.add(nameLower);
+      if (canon) seenDefaultKeys.add(canon);
+
       const cat = getCategoryForAccount(name, mergedCatMap);
       const targetCat = groups[cat] ? cat : 'Operation';
-      const existingReport = accountsByName.get(name.toLowerCase());
-      groups[targetCat].push({
+      const existingReport =
+        accountsByName.get(nameLower) ||
+        (canon ? accountsByCanonical.get(canon) : undefined);
+
+      const accountItem = {
         account_name: name,
+        description: '',
         category: targetCat,
         total_amount: existingReport ? Number(existingReport.total_amount) || 0 : 0,
         count: existingReport ? Number(existingReport.count) || 0 : 0,
         transactions: existingReport?.transactions || [],
         share_pct: existingReport?.share_pct || '0.0'
-      });
+      };
+
+      // If Chart of Accounts is active and already has a matching category (e.g. Operation, Expense, Asset),
+      // merge active manual accounts directly into that category instead of dropping them.
+      if (chartOfAccounts.length > 0 && (Number(accountItem.count) || 0) > 0) {
+        const matchingCoaType = coaTypeOrder.find(t => t.toLowerCase() === targetCat.toLowerCase());
+        if (matchingCoaType) {
+          coaByType[matchingCoaType].push({ ...accountItem, category: matchingCoaType });
+          continue;
+        }
+      }
+
+      groups[targetCat].push(accountItem);
+    }
+
+    const q = categorySearch.trim().toLowerCase();
+    if (chartOfAccounts.length > 0) {
+      coaGroups = coaTypeOrder.map(typeLabel => {
+        const allAccts = (coaByType[typeLabel] || []).filter(a => (Number(a.count) || 0) > 0);
+        const totalSpent = allAccts.reduce((sum, a) => sum + (Number(a.total_amount) || 0), 0);
+        const totalEntries = allAccts.reduce((sum, a) => sum + (Number(a.count) || 0), 0);
+        const filteredAccts = q
+          ? allAccts.filter(a =>
+              a.account_name.toLowerCase().includes(q) ||
+              (a.description || '').toLowerCase().includes(q) ||
+              typeLabel.toLowerCase().includes(q)
+            )
+          : allAccts;
+
+        return {
+          category: typeLabel,
+          label: typeLabel,
+          color: 'emerald',
+          description: `Official imported ${typeLabel} accounts`,
+          theme: coaThemeFor(typeLabel),
+          accounts: filteredAccts,
+          totalAccountsCount: allAccts.length,
+          total_spent: totalSpent,
+          total_entries: totalEntries,
+          isMatch: q ? (typeLabel.toLowerCase().includes(q) || filteredAccts.length > 0) : true
+        };
+      }).filter(g => g.totalAccountsCount > 0);
     }
 
     const defaultCategoryGroups = ACCOUNT_CATEGORIES.map(cat => {
@@ -762,7 +805,6 @@ function ReportsPageContent() {
       const totalSpent = allAccts.reduce((sum, a) => sum + (Number(a.total_amount) || 0), 0);
       const totalEntries = allAccts.reduce((sum, a) => sum + (Number(a.count) || 0), 0);
 
-      const q = categorySearch.trim().toLowerCase();
       const filteredAccts = q
         ? allAccts.filter(a =>
             a.account_name.toLowerCase().includes(q) ||
@@ -785,10 +827,9 @@ function ReportsPageContent() {
     }).filter(g => g.totalAccountsCount > 0);
 
     if (coaGroups.length > 0) {
-      const coaCategoryKeys = new Set(coaGroups.map(g => g.category.toLowerCase()));
       return [
         ...coaGroups,
-        ...defaultCategoryGroups.filter(g => !coaCategoryKeys.has(g.category.toLowerCase()))
+        ...defaultCategoryGroups
       ];
     }
     return defaultCategoryGroups;
