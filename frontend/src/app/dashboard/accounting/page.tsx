@@ -9,6 +9,7 @@ import { useAuth } from '@/context/AuthContext';
 import { SkeletonCard, SkeletonTable } from '@/components/ui/Skeleton';
 import SearchInput from '@/components/SearchInput';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
+import DividendTab from '@/components/accounting/DividendTab';
 import {
   Coins,
   TrendingUp,
@@ -54,8 +55,8 @@ export default function AccountingPage() {
     setMounted(true);
   }, []);
 
-  // Active Tab: 'savings' | 'share_capital' | 'fixed_deposits'
-  const [activeTab, setActiveTab] = useState<'savings' | 'share_capital' | 'fixed_deposits'>('savings');
+  // Active Tab: 'savings' | 'share_capital' | 'fixed_deposits' | 'dividend'
+  const [activeTab, setActiveTab] = useState<'savings' | 'share_capital' | 'fixed_deposits' | 'dividend'>('savings');
 
   // Member selection
   const [members, setMembers] = useState<any[]>([]);
@@ -303,7 +304,7 @@ export default function AccountingPage() {
       const syncTabFromUrl = () => {
         const params = new URLSearchParams(window.location.search);
         const tabParam = params.get('tab');
-        if (tabParam === 'savings' || tabParam === 'share_capital' || tabParam === 'fixed_deposits') {
+        if (tabParam === 'savings' || tabParam === 'share_capital' || tabParam === 'fixed_deposits' || tabParam === 'dividend') {
           setActiveTab(tabParam);
         }
       };
@@ -927,6 +928,19 @@ export default function AccountingPage() {
         >
           <Coins className="w-4 h-4" />
           <span>Share Capital Ledger</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('dividend')}
+          className={`px-6 py-3 font-headline text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+            activeTab === 'dividend'
+              ? 'border-primary dark:border-secondary text-primary dark:text-secondary'
+              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-on-surface'
+          }`}
+        >
+          <TrendingUp className="w-4 h-4" />
+          <span>Dividend</span>
         </button>
       </div>
 
@@ -2167,6 +2181,9 @@ export default function AccountingPage() {
             </div>
             );
           })()}
+
+          {/* TAB: DIVIDEND */}
+          {activeTab === 'dividend' && <DividendTab />}
 
           {/* TAB 2: FIXED DEPOSITS REGISTRY */}
           {activeTab === 'fixed_deposits' && (

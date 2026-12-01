@@ -147,12 +147,6 @@ function DashboardLayoutContent({
       allowed: true,
     },
     {
-      name: 'Dividend',
-      path: '/dashboard/dividend',
-      icon: TrendingUp,
-      allowed: true,
-    },
-    {
       name: 'Billings',
       path: '/dashboard/billing',
       icon: CalendarCheck,
