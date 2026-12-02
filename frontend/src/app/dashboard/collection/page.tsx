@@ -690,6 +690,18 @@ function CollectionPageContent() {
 
   // Selected item for detail view modal
   const [selectedItemForModal, setSelectedItemForModal] = useState<CollectionItem | null>(null);
+  const [inventoryReturnContext, setInventoryReturnContext] = useState<{
+    month: number;
+    year: number;
+    item_name: string;
+    size: string;
+  } | null>(null);
+  const [pendingInventoryRestore, setPendingInventoryRestore] = useState<{
+    month: number;
+    year: number;
+    item_name: string;
+    size: string;
+  } | null>(null);
 
   // Edit & Seal/File Modal States (Admin Only)
   const [editingItem, setEditingItem] = useState<CollectionItem | null>(null);
@@ -3622,9 +3634,45 @@ function CollectionPageContent() {
         <InventorySummaryTab
           collections={collections}
           parseDate={parseCollectionDate}
+          restoreContext={pendingInventoryRestore}
+          onRestored={() => setPendingInventoryRestore(null)}
+          onInspectReceipt={(col, ctx) => {
+            setInventoryReturnContext(ctx);
+            setActiveTab('sales_services');
+            setSearchQuery(String(col.or_no || '').replace(/^INV#\s*/i, ''));
+            handleOpenEditModal(col);
+          }}
         />
       ) : (
       <div className="space-y-4">
+        {inventoryReturnContext && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-300/70 dark:border-emerald-800/70">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+              <span>
+                Tracing receipt from{' '}
+                <strong className="font-bold">
+                  Inventory Summary — {inventoryReturnContext.item_name}
+                  {inventoryReturnContext.size ? ` (${inventoryReturnContext.size})` : ''}
+                </strong>
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setPendingInventoryRestore(inventoryReturnContext);
+                setInventoryReturnContext(null);
+                setEditingItem(null);
+                setEditFormData(null);
+                setSearchQuery('');
+                setActiveTab('inventory_summary');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-all cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to Inventory Summary</span>
+            </button>
+          </div>
+        )}
         <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             {/* Search Box */}

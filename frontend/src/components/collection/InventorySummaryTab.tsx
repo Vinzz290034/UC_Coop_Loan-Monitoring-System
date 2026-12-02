@@ -67,11 +67,20 @@ const fmt = (n: number) =>
 export default function InventorySummaryTab({
   collections = [],
   parseDate,
+  onInspectReceipt,
+  restoreContext,
+  onRestored,
 }: {
   collections?: CollectionItem[];
   parseDate?: (raw: string) => { year: string | null; month: number | null; dateKey: string | null };
+  onInspectReceipt?: (
+    collection: CollectionItem,
+    context: { month: number; year: number; item_name: string; size: string }
+  ) => void;
+  restoreContext?: { month: number; year: number; item_name: string; size: string } | null;
+  onRestored?: () => void;
 }) {
-  const [year, setYear] = useState<number>(2026);
+  const [year, setYear] = useState<number>(restoreContext?.year ?? 2026);
   const [search, setSearch] = useState('');
   const [lines, setLines] = useState<InventoryLine[]>([]);
   const [catalogItems, setCatalogItems] = useState<any[]>([]);
@@ -86,7 +95,9 @@ export default function InventorySummaryTab({
   const [ledgerPageSize, setLedgerPageSize] = useState<number>(10);
   const [isLedgerExpandedAll, setIsLedgerExpandedAll] = useState(false);
   const [viewMode, setViewMode] = useState<'physical' | 'monthly'>('physical');
-  const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() => new Date().getMonth());
+  const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() =>
+    restoreContext?.month !== undefined ? restoreContext.month : new Date().getMonth()
+  );
   const [monthlyCounts, setMonthlyCounts] = useState<Record<string, { stock_in: number; ending_override: number | null; is_closed?: boolean }>>({});
   const [draftCounts, setDraftCounts] = useState<Record<string, { stock_in?: number; ending?: number }>>({});
   const [savingMonth, setSavingMonth] = useState(false);
@@ -105,6 +116,7 @@ export default function InventorySummaryTab({
       qty: number;
       unitSelling: number;
       totalSelling: number;
+      collection: CollectionItem;
     }[];
   } | null>(null);
 
@@ -421,6 +433,7 @@ export default function InventorySummaryTab({
       qty: number;
       unitSelling: number;
       totalSelling: number;
+      collection: CollectionItem;
     };
     const exactMap = new Map<string, number>();
     const itemOnlyMap = new Map<string, number>();
@@ -460,6 +473,7 @@ export default function InventorySummaryTab({
           qty,
           unitSelling,
           totalSelling: Math.round(qty * unitSelling * 100) / 100,
+          collection: col,
         };
         const exactKey = `${itemKey}::${sizeKey}::${colYear}::${colMonth}`;
         const itemOnlyKey = `${itemKey}::${colYear}::${colMonth}`;
@@ -608,6 +622,27 @@ export default function InventorySummaryTab({
   }, [monthlyCounts, year]);
 
   const isPreStartMonth = year < 2026 || (year === 2026 && selectedPhysicalMonth <= 9);
+
+  useEffect(() => {
+    if (!restoreContext || loading || allPhysicalRows.length === 0) return;
+    setViewMode('physical');
+    if (restoreContext.year !== year) setYear(restoreContext.year);
+    if (restoreContext.month !== selectedPhysicalMonth) setSelectedPhysicalMonth(restoreContext.month);
+    const match = allPhysicalRows.find(
+      (r) =>
+        r.item_name.toLowerCase() === restoreContext.item_name.toLowerCase() &&
+        r.size.toLowerCase() === restoreContext.size.toLowerCase()
+    );
+    if (match) {
+      setSoldDetailRow({
+        item_name: match.item_name,
+        size: match.size,
+        soldQty: match.soldQty,
+        entries: match.soldEntries,
+      });
+    }
+    onRestored?.();
+  }, [restoreContext, loading, allPhysicalRows, year, selectedPhysicalMonth, onRestored]);
   const isMonthSaved = savedMonthsSet.has(selectedPhysicalMonth);
   const hasUnsavedPhysicalEdits = useMemo(
     () => Object.keys(draftCounts).some((k) => k.endsWith(`::${year}::${selectedPhysicalMonth}`)),
@@ -1893,9 +1928,28 @@ export default function InventorySummaryTab({
                     </tr>
                   ) : (
                     soldDetailRow.entries.map((entry, idx) => (
-                      <tr key={`${entry.or_no}-${idx}`} className="hover:bg-neutral/5">
+                      <tr
+                        key={`${entry.or_no}-${idx}`}
+                        onClick={() => {
+                          if (!onInspectReceipt || !entry.collection) return;
+                          const ctx = {
+                            month: selectedPhysicalMonth,
+                            year,
+                            item_name: soldDetailRow.item_name,
+                            size: soldDetailRow.size,
+                          };
+                          setSoldDetailRow(null);
+                          onInspectReceipt(entry.collection, ctx);
+                        }}
+                        className={`transition-colors ${
+                          onInspectReceipt
+                            ? 'hover:bg-emerald-500/10 cursor-pointer group'
+                            : 'hover:bg-neutral/5'
+                        }`}
+                        title={onInspectReceipt ? `Click to trace ${entry.or_no} in Collection` : undefined}
+                      >
                         <td className="p-2.5 font-mono whitespace-nowrap">{entry.date}</td>
-                        <td className="p-2.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        <td className="p-2.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap group-hover:underline">
                           {entry.or_no}
                         </td>
                         <td className="p-2.5 font-semibold text-on-surface dark:text-white">{entry.payor_name}</td>
