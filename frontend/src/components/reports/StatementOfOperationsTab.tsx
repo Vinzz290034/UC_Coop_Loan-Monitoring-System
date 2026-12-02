@@ -157,14 +157,17 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
   const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
   const yearDropdownRef = useRef<HTMLDivElement>(null);
 
-  // The system's active operating fiscal year is 2026, and operations run through November (month index 10).
+  // Active YTD end month follows the current calendar month for the current year, and December for completed past years.
   const ytdEndMonthIdx = useMemo(() => {
-    if (year === 2026) return 10; // November
-    if (year < 2026) return 11; // December for completed past years
-    return 10;
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    if (year < curYear) return 11;
+    if (year === curYear) return curMonth;
+    return 0;
   }, [year]);
 
-  // Disable upcoming months (e.g. December) until that month actually arrives on the 1st
+  // Disable upcoming months until that month actually arrives on the 1st
   const isMonthDisabled = useCallback((mIdx: number) => {
     const now = new Date();
     const curYear = now.getFullYear();
@@ -172,9 +175,6 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
 
     if (year > curYear) return true;
     if (year === curYear) return mIdx > curMonth;
-    if (year === 2026 && mIdx > 10 && (curYear < 2026 || (curYear === 2026 && curMonth < 11))) {
-      return true;
-    }
     return false;
   }, [year]);
 
@@ -376,7 +376,6 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
 
   const monthHasActivity = useCallback((mIdx: number) => {
     if (!data) return false;
-    if (year === 2026 && mIdx > 10) return false;
     const inSections = (sections?: SooSection[]) =>
       (sections || []).some(s =>
         s.groups.some(g =>
@@ -384,7 +383,7 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
         )
       );
     return inSections(data.statement.revenues) || inSections(data.statement.expenses) || inSections(data.statement.loan_repayments);
-  }, [data, year]);
+  }, [data]);
 
   // Close dropdown on click outside
   useEffect(() => {
@@ -498,18 +497,17 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
 
   const periodEndLabel = useMemo(() => {
     if (isYtd) {
-      if (year === 2026) {
-        return 'January 1 – November 30, 2026';
-      }
-      if (year < 2026) {
+      const now = new Date();
+      if (year < now.getFullYear()) {
         return `Full Year ${year} (YTD)`;
       }
-      return `January 1 – December 31, ${year}`;
+      const lastDay = new Date(year, ytdEndMonthIdx + 1, 0).getDate();
+      return `January 1 – ${MONTHS[ytdEndMonthIdx]} ${lastDay}, ${year}`;
     }
     const mIdx = selectedPeriod as number;
     const lastDay = new Date(year, mIdx + 1, 0).getDate();
     return `${MONTHS[mIdx]} ${lastDay}, ${year}`;
-  }, [isYtd, year, selectedPeriod]);
+  }, [isYtd, year, selectedPeriod, ytdEndMonthIdx]);
 
   const toggleSection = (key: string) => setExpanded(prev => ({ ...prev, [key]: !prev[key] }));
 
