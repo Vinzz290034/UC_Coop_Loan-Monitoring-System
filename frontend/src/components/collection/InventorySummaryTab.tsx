@@ -93,6 +93,20 @@ export default function InventorySummaryTab({
   const [physicalPage, setPhysicalPage] = useState(1);
   const [physicalPageSize, setPhysicalPageSize] = useState<number>(15);
   const [isPhysicalExpandedAll, setIsPhysicalExpandedAll] = useState(false);
+  const [soldDetailRow, setSoldDetailRow] = useState<{
+    item_name: string;
+    size: string;
+    soldQty: number;
+    entries: {
+      date: string;
+      or_no: string;
+      payor_name: string;
+      item: string;
+      qty: number;
+      unitSelling: number;
+      totalSelling: number;
+    }[];
+  } | null>(null);
 
   const handleSelectMonth = (monthIdx: number | null) => {
     setIsFadingMonths(true);
@@ -399,8 +413,20 @@ export default function InventorySummaryTab({
     : ledgerRows.slice(ledgerStartIdx, ledgerEndIdx);
 
   const soldQtyByCatalogMonth = useMemo(() => {
+    type SoldDetailEntry = {
+      date: string;
+      or_no: string;
+      payor_name: string;
+      item: string;
+      qty: number;
+      unitSelling: number;
+      totalSelling: number;
+    };
     const exactMap = new Map<string, number>();
     const itemOnlyMap = new Map<string, number>();
+    const exactEntriesMap = new Map<string, SoldDetailEntry[]>();
+    const itemOnlyEntriesMap = new Map<string, SoldDetailEntry[]>();
+
     for (const col of collections) {
       if ((col.status || '').toLowerCase() === 'cancelled') continue;
       if (col.tab !== 'sales_services' && col.tab !== 'sales') continue;
@@ -409,8 +435,8 @@ export default function InventorySummaryTab({
         : (() => {
             const d = new Date(col.date);
             return isNaN(d.getTime())
-              ? { year: null, month: null }
-              : { year: String(d.getFullYear()), month: d.getMonth() };
+              ? { year: null, month: null, dateKey: null }
+              : { year: String(d.getFullYear()), month: d.getMonth(), dateKey: d.toISOString().slice(0, 10) };
           })();
       const colYear = parsed.year ? Number(parsed.year) : null;
       const colMonth = parsed.month;
@@ -425,13 +451,25 @@ export default function InventorySummaryTab({
         const itemKey = String(it.item || '').trim().toLowerCase();
         const sizeKey = String(it.size || '').trim().toLowerCase();
         if (!itemKey) continue;
+        const unitSelling = parseFloat(String(it.selling_price ?? (it as any).unit_price ?? 0)) || 0;
+        const entry: SoldDetailEntry = {
+          date: parsed.dateKey || (col.date ? String(col.date).slice(0, 10) : 'N/A'),
+          or_no: col.or_no ? `OR #${String(col.or_no).replace(/^INV#\s*/i, '')}` : 'OR',
+          payor_name: col.payor_name || 'Customer',
+          item: `${it.item || ''}${it.size ? ` (${it.size})` : ''}`.trim(),
+          qty,
+          unitSelling,
+          totalSelling: Math.round(qty * unitSelling * 100) / 100,
+        };
         const exactKey = `${itemKey}::${sizeKey}::${colYear}::${colMonth}`;
         const itemOnlyKey = `${itemKey}::${colYear}::${colMonth}`;
         exactMap.set(exactKey, (exactMap.get(exactKey) || 0) + qty);
         itemOnlyMap.set(itemOnlyKey, (itemOnlyMap.get(itemOnlyKey) || 0) + qty);
+        exactEntriesMap.set(exactKey, [...(exactEntriesMap.get(exactKey) || []), entry]);
+        itemOnlyEntriesMap.set(itemOnlyKey, [...(itemOnlyEntriesMap.get(itemOnlyKey) || []), entry]);
       }
     }
-    return { exactMap, itemOnlyMap };
+    return { exactMap, itemOnlyMap, exactEntriesMap, itemOnlyEntriesMap };
   }, [collections, parseDate, year]);
 
   const allPhysicalRows = useMemo(() => {
@@ -441,6 +479,14 @@ export default function InventorySummaryTab({
         : soldQtyByCatalogMonth.exactMap.get(`${itemKey}::::${y}::${m}`) ||
           soldQtyByCatalogMonth.itemOnlyMap.get(`${itemKey}::${y}::${m}`) ||
           0;
+    const getSoldEntries = (itemKey: string, sizeKey: string, y: number, m: number) => {
+      const list = sizeKey
+        ? soldQtyByCatalogMonth.exactEntriesMap.get(`${itemKey}::${sizeKey}::${y}::${m}`) || []
+        : soldQtyByCatalogMonth.exactEntriesMap.get(`${itemKey}::::${y}::${m}`) ||
+          soldQtyByCatalogMonth.itemOnlyEntriesMap.get(`${itemKey}::${y}::${m}`) ||
+          [];
+      return [...list].sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+    };
 
     return catalogItems
       .filter((c: any) => !String(c.category || '').toLowerCase().includes('service'))
@@ -524,6 +570,9 @@ export default function InventorySummaryTab({
           begCount,
           stockIn,
           soldQty,
+          soldEntries: isZeroStockPeriod(year, selectedPhysicalMonth)
+            ? []
+            : getSoldEntries(itemKey, sizeKey, year, selectedPhysicalMonth),
           endingCount,
           isManualEnding,
           unitCost,
@@ -1010,7 +1059,25 @@ export default function InventorySummaryTab({
                           )}
                         </td>
                         <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400 font-semibold">
-                          {row.soldQty === 0 ? '—' : row.soldQty.toLocaleString()}
+                          {row.soldQty === 0 ? (
+                            '—'
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSoldDetailRow({
+                                  item_name: row.item_name,
+                                  size: row.size,
+                                  soldQty: row.soldQty,
+                                  entries: row.soldEntries,
+                                })
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-500/10 hover:bg-sky-500/20 text-sky-700 dark:text-sky-300 font-bold underline decoration-sky-400/60 underline-offset-2 cursor-pointer transition-colors"
+                              title={`Click to view ${MONTHS_FULL[selectedPhysicalMonth]} ${year} collection receipts for this item`}
+                            >
+                              {row.soldQty.toLocaleString()}
+                            </button>
+                          )}
                         </td>
                         <td
                           className={`p-2 text-right font-mono font-black whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/35 dark:bg-emerald-950/15 ${
@@ -1764,6 +1831,104 @@ export default function InventorySummaryTab({
                     ));
                   })()}
                 </tbody>
+              </table>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Sold Quantity Breakdown Modal (Collection Receipts) */}
+      {soldDetailRow && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setSoldDetailRow(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-modal-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-surface-container-high border border-outline-variant/80 rounded-3xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-modal-pop"
+          >
+            <div className="px-6 py-4 border-b border-outline-variant/60 bg-neutral-50 dark:bg-surface-container flex items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-400 block">
+                  Sold Quantity Breakdown ({MONTHS_FULL[selectedPhysicalMonth]} {year})
+                </span>
+                <h3 className="font-headline text-base font-black text-on-surface dark:text-white">
+                  {soldDetailRow.item_name}
+                  {soldDetailRow.size ? ` (${soldDetailRow.size})` : ''}
+                </h3>
+              </div>
+              <div className="flex items-center gap-3">
+                <span className="px-3 py-1 rounded-full text-xs font-mono font-bold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                  {soldDetailRow.soldQty.toLocaleString()} {soldDetailRow.soldQty === 1 ? 'unit' : 'units'} sold
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSoldDetailRow(null)}
+                  className="p-2 rounded-full hover:bg-neutral/10 text-neutral-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                  <tr>
+                    <th className="p-2.5">Date</th>
+                    <th className="p-2.5">Receipt #</th>
+                    <th className="p-2.5">Payor / Customer</th>
+                    <th className="p-2.5">Item</th>
+                    <th className="p-2.5 text-right">Qty</th>
+                    <th className="p-2.5 text-right">Unit Price</th>
+                    <th className="p-2.5 text-right">Total</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {soldDetailRow.entries.length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-6 text-center text-neutral-500 italic">
+                        No matching collection receipts found for this month.
+                      </td>
+                    </tr>
+                  ) : (
+                    soldDetailRow.entries.map((entry, idx) => (
+                      <tr key={`${entry.or_no}-${idx}`} className="hover:bg-neutral/5">
+                        <td className="p-2.5 font-mono whitespace-nowrap">{entry.date}</td>
+                        <td className="p-2.5 font-mono text-[11px] font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {entry.or_no}
+                        </td>
+                        <td className="p-2.5 font-semibold text-on-surface dark:text-white">{entry.payor_name}</td>
+                        <td className="p-2.5 text-neutral-600 dark:text-neutral-300">{entry.item}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                          {entry.qty.toLocaleString()}
+                        </td>
+                        <td className="p-2.5 text-right font-mono text-neutral-500 whitespace-nowrap">
+                          {fmt(entry.unitSelling)}
+                        </td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {fmt(entry.totalSelling)}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {soldDetailRow.entries.length > 0 && (
+                  <tfoot className="bg-[#064e3b] text-white font-mono font-black text-xs">
+                    <tr>
+                      <td colSpan={4} className="p-2.5 font-headline uppercase tracking-wider">
+                        Total ({soldDetailRow.entries.length} {soldDetailRow.entries.length === 1 ? 'receipt' : 'receipts'})
+                      </td>
+                      <td className="p-2.5 text-right whitespace-nowrap">
+                        {soldDetailRow.soldQty.toLocaleString()}
+                      </td>
+                      <td className="p-2.5 text-right whitespace-nowrap">—</td>
+                      <td className="p-2.5 text-right whitespace-nowrap text-emerald-200">
+                        {fmt(soldDetailRow.entries.reduce((s, e) => s + e.totalSelling, 0))}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
               </table>
             </div>
           </div>

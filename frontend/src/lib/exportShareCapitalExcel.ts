@@ -172,8 +172,16 @@ export async function exportShareCapitalLedgerToExcel({
     };
   });
 
-  // Data Rows
-  rows.forEach((row, idx) => {
+  // Data Rows (sorted alphabetically by Last Name, First Name, Middle Name)
+  const sortedRows = [...rows].sort((a, b) => {
+    const lastCmp = String(a.last_name || '').trim().localeCompare(String(b.last_name || '').trim(), undefined, { sensitivity: 'base' });
+    if (lastCmp !== 0) return lastCmp;
+    const firstCmp = String(a.first_name || '').trim().localeCompare(String(b.first_name || '').trim(), undefined, { sensitivity: 'base' });
+    if (firstCmp !== 0) return firstCmp;
+    return String(a.middle_name || '').trim().localeCompare(String(b.middle_name || '').trim(), undefined, { sensitivity: 'base' });
+  });
+
+  sortedRows.forEach((row, idx) => {
     const memberName = `${row.last_name || ''}, ${row.first_name || ''}${row.middle_name ? ` ${row.middle_name}` : ''}`.trim();
     const membershipLabel = row.membership_type === 'Associate' ? 'Associate' : 'Regular';
     const rawStatus = String(row.status || '').toLowerCase();
