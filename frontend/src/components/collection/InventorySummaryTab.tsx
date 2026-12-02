@@ -18,6 +18,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ArrowLeft,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 
 interface InventoryTx {
@@ -46,6 +48,13 @@ interface InventoryLine {
 const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
+const getPaginationNumbers = (current: number, total: number): (number | '...')[] => {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  if (current <= 4) return [1, 2, 3, 4, 5, '...', total];
+  if (current >= total - 3) return [1, '...', total - 4, total - 3, total - 2, total - 1, total];
+  return [1, '...', current - 1, current, current + 1, '...', total];
+};
+
 const fmt = (n: number) =>
   `₱${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -67,12 +76,17 @@ export default function InventorySummaryTab({
   const [selectedMonthItem, setSelectedMonthItem] = useState<InventoryLine | null>(null);
   const [isFadingMonths, setIsFadingMonths] = useState(false);
   const [modalAllMonths, setModalAllMonths] = useState(false);
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState<number>(10);
+  const [isLedgerExpandedAll, setIsLedgerExpandedAll] = useState(false);
 
   const handleSelectMonth = (monthIdx: number | null) => {
     setIsFadingMonths(true);
     setTimeout(() => {
       setSelectedMonth(monthIdx);
       setSelectedMonthItem(null);
+      setLedgerPage(1);
+      setIsLedgerExpandedAll(false);
       setIsFadingMonths(false);
     }, 220);
   };
@@ -81,6 +95,8 @@ export default function InventorySummaryTab({
     setIsFadingMonths(true);
     setTimeout(() => {
       setSelectedMonthItem(line);
+      setLedgerPage(1);
+      setIsLedgerExpandedAll(false);
       setIsFadingMonths(false);
     }, 180);
   };
@@ -346,6 +362,16 @@ export default function InventorySummaryTab({
       rows,
     };
   }, [selectedMonth, selectedMonthItem, getCollectionEntriesForLineInMonth]);
+
+  const ledgerRows = selectedItemLedger?.rows || [];
+  const ledgerTotalRows = ledgerRows.length;
+  const ledgerTotalPages = Math.max(1, Math.ceil(ledgerTotalRows / ledgerPageSize));
+  const safeLedgerPage = Math.min(ledgerPage, ledgerTotalPages);
+  const ledgerStartIdx = (safeLedgerPage - 1) * ledgerPageSize;
+  const ledgerEndIdx = ledgerStartIdx + ledgerPageSize;
+  const paginatedLedgerRows = isLedgerExpandedAll
+    ? ledgerRows
+    : ledgerRows.slice(ledgerStartIdx, ledgerEndIdx);
 
   return (
     <div className="space-y-4">
@@ -731,14 +757,14 @@ export default function InventorySummaryTab({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/35">
-                  {(selectedItemLedger?.rows || []).length === 0 ? (
+                  {ledgerTotalRows === 0 ? (
                     <tr>
                       <td colSpan={7} className="p-8 text-center text-neutral-500 italic">
                         No collection sales or stock entries recorded for {selectedMonthItem.title} in {MONTHS_FULL[selectedMonth]} {year}.
                       </td>
                     </tr>
                   ) : (
-                    (selectedItemLedger?.rows || []).map((r, idx) => (
+                    paginatedLedgerRows.map((r, idx) => (
                       <tr key={idx} className="hover:bg-neutral/5 transition-colors">
                         <td className="p-3 font-mono text-[11px] whitespace-nowrap border-r border-outline-variant/40">
                           {r.date}
@@ -805,6 +831,134 @@ export default function InventorySummaryTab({
               </table>
             )}
           </div>
+          {selectedMonth !== null && selectedMonthItem !== null && ledgerTotalRows > 0 && (
+            <div className="border-t border-outline-variant/60 px-4 py-3 bg-neutral-50/50 dark:bg-surface-container-low/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-neutral-600 dark:text-neutral-400">
+                <span>
+                  {isLedgerExpandedAll ? (
+                    <>
+                      Displaying all{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {ledgerTotalRows}
+                      </strong>{' '}
+                      records
+                    </>
+                  ) : (
+                    <>
+                      Displaying{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {ledgerStartIdx + 1}
+                      </strong>{' '}
+                      -{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {Math.min(ledgerEndIdx, ledgerTotalRows)}
+                      </strong>{' '}
+                      of{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {ledgerTotalRows}
+                      </strong>{' '}
+                      records
+                    </>
+                  )}
+                </span>
+
+                {!isLedgerExpandedAll && (
+                  <div className="flex items-center gap-1.5 ml-0 sm:ml-2 pl-0 sm:pl-2 border-l-0 sm:border-l border-outline-variant/60">
+                    <span className="text-neutral-500 text-[11px]">Rows:</span>
+                    <select
+                      value={ledgerPageSize}
+                      onChange={(e) => {
+                        setLedgerPageSize(Number(e.target.value));
+                        setLedgerPage(1);
+                      }}
+                      className="px-2 py-1 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 text-xs font-semibold focus:outline-none focus:border-primary cursor-pointer"
+                    >
+                      <option value={10}>10</option>
+                      <option value={25}>25</option>
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 justify-center">
+                {isLedgerExpandedAll ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsLedgerExpandedAll(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                    title="Restore pagination"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5 text-primary dark:text-secondary" />
+                    <span>Minimize Table</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safeLedgerPage === 1}
+                      onClick={() => setLedgerPage((prev) => Math.max(1, prev - 1))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-neutral-700 dark:text-neutral-300"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Previous</span>
+                    </button>
+
+                    {getPaginationNumbers(safeLedgerPage, ledgerTotalPages).map((p, idx) => {
+                      if (p === '...') {
+                        return (
+                          <span
+                            key={`ledger-ellipsis-${idx}`}
+                            className="w-7 h-7 flex items-center justify-center text-xs text-neutral-400 font-bold select-none"
+                          >
+                            ...
+                          </span>
+                        );
+                      }
+                      const pageNum = Number(p);
+                      return (
+                        <button
+                          key={`ledger-page-${pageNum}`}
+                          type="button"
+                          onClick={() => setLedgerPage(pageNum)}
+                          className={`w-7 h-7 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                            safeLedgerPage === pageNum
+                              ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 border-primary dark:border-secondary shadow-xs'
+                              : 'border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    })}
+
+                    <button
+                      type="button"
+                      disabled={safeLedgerPage === ledgerTotalPages}
+                      onClick={() => setLedgerPage((prev) => Math.min(ledgerTotalPages, prev + 1))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-neutral-700 dark:text-neutral-300"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+
+                    {ledgerTotalRows > ledgerPageSize && (
+                      <button
+                        type="button"
+                        onClick={() => setIsLedgerExpandedAll(true)}
+                        className="ml-1 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-primary/30 bg-primary/5 hover:bg-primary/10 dark:bg-secondary/10 dark:hover:bg-secondary/20 text-primary dark:text-secondary text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
+                        title="Expand table to display all records on one page"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>All</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

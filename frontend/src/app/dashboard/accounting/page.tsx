@@ -10,6 +10,7 @@ import { SkeletonCard, SkeletonTable } from '@/components/ui/Skeleton';
 import SearchInput from '@/components/SearchInput';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
 import DividendTab from '@/components/accounting/DividendTab';
+import { exportShareCapitalLedgerToExcel } from '@/lib/exportShareCapitalExcel';
 import {
   Coins,
   TrendingUp,
@@ -197,6 +198,7 @@ export default function AccountingPage() {
   const [scPage, setScPage] = useState(1);
   const [scPageSize, setScPageSize] = useState(20);
   const [viewingScMember, setViewingScMember] = useState<any | null>(null);
+  const [exportingScExcel, setExportingScExcel] = useState(false);
 
   // Load members dropdown on mount (Admin/Manager only)
   useEffect(() => {
@@ -1708,6 +1710,32 @@ export default function AccountingPage() {
                       title="Refresh"
                     >
                       <Loader2 className={`w-4 h-4 ${loadingScSummary ? 'animate-spin' : ''}`} />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingScExcel || filteredRows.length === 0}
+                      onClick={async () => {
+                        try {
+                          setExportingScExcel(true);
+                          await exportShareCapitalLedgerToExcel({
+                            rows: filteredRows,
+                            membershipFilter: scMembershipFilter,
+                            statusFilter: scStatusFilter,
+                            searchQuery: scSearch,
+                          });
+                        } finally {
+                          setExportingScExcel(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap"
+                      title="Export Share Capital Ledger to Excel"
+                    >
+                      {exportingScExcel ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>Export Excel</span>
                     </button>
                   </div>
                 </div>
