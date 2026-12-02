@@ -1,5 +1,83 @@
 import pool from '../config/db.js';
 
+const NOVEMBER_2026_PHYSICAL_COUNTS = [
+  ['Type C', 'BSMT', 'xl', 62],
+  ['Type C', 'BSMT', '2xl', 68],
+  ['Type C', 'BSMT', '3xl', 35],
+  ['Type C', 'BSMT', '4xl', 46],
+  ['Type C', 'BSMARE', 'small', 93],
+  ['Type C', 'BSMARE', 'medium', 60],
+  ['Type C', 'BSMARE', 'xl', 20],
+  ['Type C', 'BSMARE', '2xl', 21],
+  ['Type C', 'BSMARE', '3xl', 44],
+  ['Type C', 'BSMARE', '4xl', 25],
+  ['Type C', 'JHS', 'small', 11],
+  ['Type C', 'JHS', 'medium', 23],
+  ['Type C', 'JHS', 'large', 25],
+  ['Type C', 'JHS', 'xl', 25],
+  ['Type C', 'SHS-stem', '2xl', 1],
+  ['Type C', 'SHS-maritime', '16', 6],
+  ['Type C', 'SHS-maritime', 'small', 30],
+  ['Type C', 'SHS-maritime', 'medium', 10],
+  ['Type C', 'SHS-maritime', 'large', 15],
+  ['Type C', 'SHS-maritime', 'xl', 11],
+  ['Type C', 'SHS-maritime', '2xl', 3],
+  ['Type C', 'SHS-maritime', '3xl', 2],
+  ['Swimming', 'Trunks & Cap', 'xl', 6],
+  ['Swimming', 'Trunks & Cap', '3xl', 6],
+  ['PE', 't shirt', 'xl', 75],
+  ['PE', 't shirt', '3xl', 3],
+  ['PE', 't shirt', '4xl', 10],
+  ['PE', 't shirt', '5xl', 8],
+  ['PE', 'j.pants', 'small', 44],
+  ['PE', 'short', 'small', 71],
+  ['PE', 'short', 'medium', 101],
+  ['PE', 'short', 'large', 10],
+  ['PE', 'short', '2xl', 23],
+  ['Cloth', 'sofia blue', '', 27],
+  ['Cloth', 'sofia brown', '', 13],
+  ['Patch', 'UC logo', '', 35],
+  ['Coverall', 'class A', '3xl', 1],
+  ['Coverall', 'class B', '2xl', 7],
+  ['Goggles', 'class B', '', 144],
+  ['Hard hat', 'class B', 'yellow', 53],
+  ['Hard hat', 'class B', 'blue', 33],
+  ['Safety gloves', 'class B', '', 48],
+  ['Lanyard', 'SHS', '', 5],
+  ['Lanyard', 'BSMT', '', 610],
+  ['Lanyard', 'BSMARE', '', 125],
+  ['Lanyard', 'DHM', '', 323],
+  ['Lanyard', 'DTM', '', 304],
+  ['ID case', '', '', 2588],
+  ['Bag', 'handbag', 'with Green', 67],
+  ['shoes', 'white', '', 112],
+  ['shoes', 'black', '', 5],
+  ['Sheets', 'plotting', '', 971],
+  ['Rope', 'dolphin 12mm', '3 meters', 168],
+  ['Sticker', 'uc logo', '', 156],
+  ['Manual', 'ROTC', '2', 28],
+  ['Cap device', 'propeller', '', 26],
+  ['Class bar', 'I', '', 511],
+  ['Class bar', 'II', '', 102],
+  ['Class bar', 'III', '', 277],
+  ['Class bar', 'IV', '', 36],
+  ['Pin', 'anchor', '', 94],
+  ['Pin', 'propeller', '', 696],
+  ['Pin', 'cross anchor', '', 472],
+  ['Buttons', 'big', 'gold', 1400],
+  ['Buttons', 'big', 'brown', 40],
+  ['Buttons', 'small', 'gold', 349],
+  ['gloves', 'cotton', 'white', 3750],
+  ['S.board', 'marine', 'no bar', 32],
+  ['S.board', 'marine', '2 bars', 10],
+  ['S.board', 'marine', '3 bars', 6],
+  ['S.board', 'nautical', 'no bar', 8],
+  ['S.board', 'nautical', '2 bars', 6],
+  ['S.board', 'nautical', '3 bars', 22],
+  ['Buckle & belt', 'maritime', 'white', 18],
+  ['Buckle & belt', 'maritime', 'black', 19],
+];
+
 let stockColumnEnsured = false;
 async function ensureStockQuantityColumn() {
   if (stockColumnEnsured) return;
@@ -22,6 +100,35 @@ async function ensureStockQuantityColumn() {
   await pool.query(
     'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS is_closed BOOLEAN NOT NULL DEFAULT false;'
   );
+
+  // Seed November 2026 (month = 10) physical inventory baseline once if empty
+  const existingNov = await pool.query(
+    'SELECT 1 FROM merchandise_monthly_counts WHERE year = 2026 AND month = 10 LIMIT 1'
+  );
+  if (existingNov.rowCount === 0) {
+    const catRes = await pool.query(
+      `SELECT id, item_name, description, size, category FROM merchandise_catalog
+       WHERE LOWER(COALESCE(category, '')) NOT LIKE '%service%'`
+    );
+    const norm = (v) => String(v || '').trim().toLowerCase();
+    const countMap = new Map(
+      NOVEMBER_2026_PHYSICAL_COUNTS.map(([item, desc, size, qty]) => [
+        `${norm(item)}::${norm(desc)}::${norm(size)}`,
+        qty,
+      ])
+    );
+    for (const row of catRes.rows) {
+      const key = `${norm(row.item_name)}::${norm(row.description)}::${norm(row.size)}`;
+      const qty = countMap.get(key) ?? 0;
+      await pool.query(
+        `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, ending_override, is_closed, updated_at)
+         VALUES ($1, 2026, 10, 0, $2, true, CURRENT_TIMESTAMP)
+         ON CONFLICT (catalog_id, year, month) DO NOTHING`,
+        [String(row.id), qty]
+      );
+    }
+  }
+
   stockColumnEnsured = true;
 }
 
