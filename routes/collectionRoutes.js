@@ -19,6 +19,10 @@ import {
   getMerchandiseCatalog,
   createMerchandiseCatalogItem,
   updateMerchandiseCatalogItem,
+  updateMerchandiseStockCount,
+  getMerchandiseMonthlyCounts,
+  upsertMerchandiseMonthlyCount,
+  saveMerchandiseMonthlySnapshot,
   deleteMerchandiseCatalogItem,
   bulkImportMerchandiseCatalog
 } from '../controllers/merchandiseCatalogController.js';
@@ -30,9 +34,13 @@ router.use(restrictTo('admin', 'staff'));
 
 // Merchandise Catalog Routes
 router.get('/catalog', getMerchandiseCatalog);
+router.get('/catalog/monthly-counts', getMerchandiseMonthlyCounts);
+router.post('/catalog/monthly-counts/save', saveMerchandiseMonthlySnapshot);
 router.post('/catalog', restrictTo('admin'), createMerchandiseCatalogItem);
 router.post('/catalog/bulk-import', restrictTo('admin'), bulkImportMerchandiseCatalog);
 router.put('/catalog/:id', restrictTo('admin'), updateMerchandiseCatalogItem);
+router.patch('/catalog/:id/stock', updateMerchandiseStockCount);
+router.put('/catalog/:id/monthly-count', upsertMerchandiseMonthlyCount);
 router.delete('/catalog/:id', restrictTo('admin'), deleteMerchandiseCatalogItem);
 
 router.get('/next-receipt-no', getNextReceiptNumber);

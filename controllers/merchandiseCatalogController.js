@@ -1,5 +1,30 @@
 import pool from '../config/db.js';
 
+let stockColumnEnsured = false;
+async function ensureStockQuantityColumn() {
+  if (stockColumnEnsured) return;
+  await pool.query(
+    'ALTER TABLE merchandise_catalog ADD COLUMN IF NOT EXISTS stock_quantity INTEGER NOT NULL DEFAULT 0;'
+  );
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS merchandise_monthly_counts (
+      id SERIAL PRIMARY KEY,
+      catalog_id TEXT NOT NULL,
+      year INTEGER NOT NULL,
+      month INTEGER NOT NULL,
+      stock_in INTEGER NOT NULL DEFAULT 0,
+      ending_override INTEGER,
+      is_closed BOOLEAN NOT NULL DEFAULT false,
+      updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (catalog_id, year, month)
+    );
+  `);
+  await pool.query(
+    'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS is_closed BOOLEAN NOT NULL DEFAULT false;'
+  );
+  stockColumnEnsured = true;
+}
+
 /**
  * @desc Get all merchandise items from catalog
  * @route GET /api/collections/catalog
@@ -7,6 +32,7 @@ import pool from '../config/db.js';
  */
 export async function getMerchandiseCatalog(req, res) {
   try {
+    await ensureStockQuantityColumn();
     const { category, search } = req.query;
     let query = `SELECT * FROM merchandise_catalog WHERE 1=1`;
     const params = [];
@@ -254,6 +280,222 @@ export async function bulkImportMerchandiseCatalog(req, res) {
     return res.status(500).json({
       success: false,
       error: { message: error.message || 'Failed to bulk import merchandise catalog' }
+    });
+  } finally {
+    client.release();
+  }
+}
+
+/**
+ * @desc Update physical stock count for a merchandise catalog item
+ * @route PATCH /api/collections/catalog/:id/stock
+ * @access Private (Admin, Staff)
+ */
+export async function updateMerchandiseStockCount(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const { id } = req.params;
+    const rawQty = req.body?.stock_quantity;
+    const parsedQty = parseInt(String(rawQty ?? '0'), 10);
+    if (Number.isNaN(parsedQty) || parsedQty < 0) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Stock quantity must be a non-negative whole number.' }
+      });
+    }
+
+    const result = await pool.query(
+      `UPDATE merchandise_catalog
+       SET stock_quantity = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = $2
+       RETURNING *`,
+      [parsedQty, id]
+    );
+
+    if (result.rowCount === 0) {
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Catalog item not found' }
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: result.rows[0],
+      message: 'Physical stock count updated'
+    });
+  } catch (error) {
+    console.error('Error updating merchandise stock count:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to update physical stock count' }
+    });
+  }
+}
+
+/**
+ * @desc Get monthly physical count roll-forward records for a year (and prior year)
+ * @route GET /api/collections/catalog/monthly-counts
+ * @access Private (Admin, Staff)
+ */
+export async function getMerchandiseMonthlyCounts(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const targetYear = parseInt(String(req.query.year || new Date().getFullYear()), 10) || new Date().getFullYear();
+    const result = await pool.query(
+      `SELECT catalog_id, year, month, stock_in, ending_override, is_closed, updated_at
+       FROM merchandise_monthly_counts
+       WHERE year IN ($1, $2)
+       ORDER BY year ASC, month ASC`,
+      [targetYear - 1, targetYear]
+    );
+    return res.status(200).json({
+      success: true,
+      data: result.rows
+    });
+  } catch (error) {
+    console.error('Error fetching merchandise monthly counts:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to fetch monthly inventory counts' }
+    });
+  }
+}
+
+/**
+ * @desc Upsert monthly stock_in / end-of-month physical count override
+ * @route PUT /api/collections/catalog/:id/monthly-count
+ * @access Private (Admin, Staff)
+ */
+export async function upsertMerchandiseMonthlyCount(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const { id } = req.params;
+    const year = parseInt(String(req.body?.year ?? ''), 10);
+    const month = parseInt(String(req.body?.month ?? ''), 10);
+
+    if (Number.isNaN(year) || year < 2000 || year > 2100 || Number.isNaN(month) || month < 0 || month > 11) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Valid year and month (0-11) are required.' }
+      });
+    }
+
+    const stockInRaw = req.body?.stock_in;
+    const hasStockIn = stockInRaw !== undefined;
+    const stockInVal = hasStockIn ? Math.max(0, parseInt(String(stockInRaw || '0'), 10) || 0) : null;
+
+    const hasEndingOverride = req.body?.ending_override !== undefined;
+    const endingOverrideVal =
+      !hasEndingOverride || req.body.ending_override === null || req.body.ending_override === ''
+        ? null
+        : Math.max(0, parseInt(String(req.body.ending_override), 10) || 0);
+
+    const existingRes = await pool.query(
+      `SELECT stock_in, ending_override FROM merchandise_monthly_counts
+       WHERE catalog_id = $1 AND year = $2 AND month = $3`,
+      [String(id), year, month]
+    );
+
+    const finalStockIn = hasStockIn ? stockInVal : (existingRes.rows[0]?.stock_in ?? 0);
+    const finalEndingOverride = hasEndingOverride ? endingOverrideVal : (existingRes.rows[0]?.ending_override ?? null);
+
+    const result = await pool.query(
+      `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, ending_override, updated_at)
+       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+       ON CONFLICT (catalog_id, year, month)
+       DO UPDATE SET
+         stock_in = EXCLUDED.stock_in,
+         ending_override = EXCLUDED.ending_override,
+         updated_at = CURRENT_TIMESTAMP
+       RETURNING *`,
+      [String(id), year, month, finalStockIn, finalEndingOverride]
+    );
+
+    return res.status(200).json({
+      success: true,
+      data: result.rows[0],
+      message: 'Monthly physical count updated'
+    });
+  } catch (error) {
+    console.error('Error updating merchandise monthly count:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to update monthly physical count' }
+    });
+  }
+}
+
+/**
+ * @desc Save / lock (or unlock) a full month's physical count snapshot
+ * @route POST /api/collections/catalog/monthly-counts/save
+ * @access Private (Admin, Staff)
+ */
+export async function saveMerchandiseMonthlySnapshot(req, res) {
+  const client = await pool.connect();
+  try {
+    await ensureStockQuantityColumn();
+    const year = parseInt(String(req.body?.year ?? ''), 10);
+    const month = parseInt(String(req.body?.month ?? ''), 10);
+    const unlock = Boolean(req.body?.unlock);
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+
+    if (Number.isNaN(year) || year < 2000 || year > 2100 || Number.isNaN(month) || month < 0 || month > 11) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Valid year and month (0-11) are required.' }
+      });
+    }
+
+    await client.query('BEGIN');
+
+    if (unlock) {
+      await client.query(
+        `UPDATE merchandise_monthly_counts
+         SET is_closed = false, updated_at = CURRENT_TIMESTAMP
+         WHERE year = $1 AND month = $2`,
+        [year, month]
+      );
+      await client.query('COMMIT');
+      return res.status(200).json({
+        success: true,
+        message: 'Month unlocked for editing'
+      });
+    }
+
+    const savedRows = [];
+    for (const item of items) {
+      const catalogId = String(item?.catalog_id ?? '').trim();
+      if (!catalogId) continue;
+      const stockIn = Math.max(0, parseInt(String(item?.stock_in ?? '0'), 10) || 0);
+      const endingCount = Math.max(0, parseInt(String(item?.ending_count ?? '0'), 10) || 0);
+      const r = await client.query(
+        `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, ending_override, is_closed, updated_at)
+         VALUES ($1, $2, $3, $4, $5, true, CURRENT_TIMESTAMP)
+         ON CONFLICT (catalog_id, year, month)
+         DO UPDATE SET
+           stock_in = EXCLUDED.stock_in,
+           ending_override = EXCLUDED.ending_override,
+           is_closed = true,
+           updated_at = CURRENT_TIMESTAMP
+         RETURNING catalog_id, year, month, stock_in, ending_override, is_closed`,
+        [catalogId, year, month, stockIn, endingCount]
+      );
+      if (r.rows[0]) savedRows.push(r.rows[0]);
+    }
+
+    await client.query('COMMIT');
+    return res.status(200).json({
+      success: true,
+      data: savedRows,
+      message: `Saved physical count snapshot for ${savedRows.length} items`
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    console.error('Error saving merchandise monthly snapshot:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to save monthly physical count snapshot' }
     });
   } finally {
     client.release();

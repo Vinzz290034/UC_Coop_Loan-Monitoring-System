@@ -20,6 +20,12 @@ import {
   ArrowLeft,
   Maximize2,
   Minimize2,
+  Boxes,
+  Check,
+  Edit3,
+  Save,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 
 interface InventoryTx {
@@ -79,6 +85,14 @@ export default function InventorySummaryTab({
   const [ledgerPage, setLedgerPage] = useState(1);
   const [ledgerPageSize, setLedgerPageSize] = useState<number>(10);
   const [isLedgerExpandedAll, setIsLedgerExpandedAll] = useState(false);
+  const [viewMode, setViewMode] = useState<'physical' | 'monthly'>('physical');
+  const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() => new Date().getMonth());
+  const [monthlyCounts, setMonthlyCounts] = useState<Record<string, { stock_in: number; ending_override: number | null; is_closed?: boolean }>>({});
+  const [draftCounts, setDraftCounts] = useState<Record<string, { stock_in?: number; ending?: number }>>({});
+  const [savingMonth, setSavingMonth] = useState(false);
+  const [physicalPage, setPhysicalPage] = useState(1);
+  const [physicalPageSize, setPhysicalPageSize] = useState<number>(15);
+  const [isPhysicalExpandedAll, setIsPhysicalExpandedAll] = useState(false);
 
   const handleSelectMonth = (monthIdx: number | null) => {
     setIsFadingMonths(true);
@@ -105,9 +119,10 @@ export default function InventorySummaryTab({
     try {
       setLoading(true);
       setError(null);
-      const [fsRes, catRes] = await Promise.all([
+      const [fsRes, catRes, mcRes] = await Promise.all([
         api.get('/reports/financial-statement', { params: { year } }),
         api.get('/collections/catalog').catch(() => ({ data: { data: [] } })),
+        api.get('/collections/catalog/monthly-counts', { params: { year } }).catch(() => ({ data: { data: [] } })),
       ]);
       const assetSections = fsRes.data?.statement?.assets || [];
       let invLines: InventoryLine[] = [];
@@ -120,6 +135,16 @@ export default function InventorySummaryTab({
       }
       setLines(invLines);
       setCatalogItems(catRes.data?.data || catRes.data?.items || []);
+      const mcMap: Record<string, { stock_in: number; ending_override: number | null; is_closed?: boolean }> = {};
+      for (const row of mcRes.data?.data || []) {
+        mcMap[`${row.catalog_id}::${row.year}::${row.month}`] = {
+          stock_in: Number(row.stock_in) || 0,
+          ending_override: row.ending_override !== null && row.ending_override !== undefined ? Number(row.ending_override) : null,
+          is_closed: Boolean(row.is_closed),
+        };
+      }
+      setMonthlyCounts(mcMap);
+      setDraftCounts({});
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || 'Failed to load merchandise inventory summary.');
     } finally {
@@ -373,69 +398,412 @@ export default function InventorySummaryTab({
     ? ledgerRows
     : ledgerRows.slice(ledgerStartIdx, ledgerEndIdx);
 
+  const soldQtyByCatalogMonth = useMemo(() => {
+    const exactMap = new Map<string, number>();
+    const itemOnlyMap = new Map<string, number>();
+    for (const col of collections) {
+      if ((col.status || '').toLowerCase() === 'cancelled') continue;
+      if (col.tab !== 'sales_services' && col.tab !== 'sales') continue;
+      const parsed = parseDate
+        ? parseDate(col.date)
+        : (() => {
+            const d = new Date(col.date);
+            return isNaN(d.getTime())
+              ? { year: null, month: null }
+              : { year: String(d.getFullYear()), month: d.getMonth() };
+          })();
+      const colYear = parsed.year ? Number(parsed.year) : null;
+      const colMonth = parsed.month;
+      if (colYear === null || colMonth === null || colMonth === undefined) continue;
+      if (colYear !== year && colYear !== year - 1) continue;
+
+      const items = Array.isArray(col.items) ? col.items : [];
+      for (const it of items) {
+        if (it.item_type === 'service') continue;
+        const qty = parseFloat(String(it.quantity)) || 0;
+        if (qty <= 0) continue;
+        const itemKey = String(it.item || '').trim().toLowerCase();
+        const sizeKey = String(it.size || '').trim().toLowerCase();
+        if (!itemKey) continue;
+        const exactKey = `${itemKey}::${sizeKey}::${colYear}::${colMonth}`;
+        const itemOnlyKey = `${itemKey}::${colYear}::${colMonth}`;
+        exactMap.set(exactKey, (exactMap.get(exactKey) || 0) + qty);
+        itemOnlyMap.set(itemOnlyKey, (itemOnlyMap.get(itemOnlyKey) || 0) + qty);
+      }
+    }
+    return { exactMap, itemOnlyMap };
+  }, [collections, parseDate, year]);
+
+  const allPhysicalRows = useMemo(() => {
+    const getSold = (itemKey: string, sizeKey: string, y: number, m: number) =>
+      sizeKey
+        ? soldQtyByCatalogMonth.exactMap.get(`${itemKey}::${sizeKey}::${y}::${m}`) || 0
+        : soldQtyByCatalogMonth.exactMap.get(`${itemKey}::::${y}::${m}`) ||
+          soldQtyByCatalogMonth.itemOnlyMap.get(`${itemKey}::${y}::${m}`) ||
+          0;
+
+    return catalogItems
+      .filter((c: any) => !String(c.category || '').toLowerCase().includes('service'))
+      .map((c: any, idx: number) => {
+        const id = c.id != null ? String(c.id) : `${String(c.item_name || '')}-${String(c.size || '')}-${idx}`;
+        const itemName = String(c.item_name || '').trim();
+        const size = String(c.size || '').trim();
+        const itemKey = itemName.toLowerCase();
+        const sizeKey = size.toLowerCase();
+
+        // Roll forward prior year (Jan..Dec) to get starting balance for Jan of target year
+        let runningEnd = 0;
+        for (let m = 0; m < 12; m++) {
+          const rec = monthlyCounts[`${id}::${year - 1}::${m}`];
+          const stockIn = rec?.stock_in ?? 0;
+          const sold = getSold(itemKey, sizeKey, year - 1, m);
+          const computed = runningEnd + stockIn - sold;
+          runningEnd = rec?.ending_override !== null && rec?.ending_override !== undefined ? rec.ending_override : computed;
+        }
+
+        // Roll forward current year (Jan..Dec) and pick selectedPhysicalMonth
+        let begCount = 0;
+        let stockIn = 0;
+        let soldQty = 0;
+        let endingCount = 0;
+        let isManualEnding = false;
+
+        for (let m = 0; m < 12; m++) {
+          const mBeg = runningEnd;
+          const key = `${id}::${year}::${m}`;
+          const rec = monthlyCounts[key];
+          const draft = draftCounts[key];
+          const mIn = draft?.stock_in !== undefined ? draft.stock_in : (rec?.stock_in ?? 0);
+          const mSold = getSold(itemKey, sizeKey, year, m);
+          const computed = mBeg + mIn - mSold;
+          const hasDraftEnd = draft?.ending !== undefined;
+          const hasStoredEnd = rec?.ending_override !== null && rec?.ending_override !== undefined;
+          const mManual = hasDraftEnd || hasStoredEnd;
+          const mEnd = hasDraftEnd ? draft!.ending! : hasStoredEnd ? rec!.ending_override! : computed;
+          if (m === selectedPhysicalMonth) {
+            begCount = mBeg;
+            stockIn = mIn;
+            soldQty = mSold;
+            endingCount = mEnd;
+            isManualEnding = mManual;
+          }
+          runningEnd = mEnd;
+        }
+
+        const unitCost =
+          year === 2025 && Number(c.cost_price_2025) > 0
+            ? Number(c.cost_price_2025)
+            : Number(c.cost_price) || 0;
+        const unitSelling =
+          year === 2025 && Number(c.selling_price_2025) > 0
+            ? Number(c.selling_price_2025)
+            : Number(c.selling_price) || 0;
+        return {
+          id,
+          item_name: itemName,
+          description: String(c.description || '').trim(),
+          size,
+          category: String(c.category || 'Merchandise').trim(),
+          begCount,
+          stockIn,
+          soldQty,
+          endingCount,
+          isManualEnding,
+          unitCost,
+          unitSelling,
+          totalCostValue: Math.round(endingCount * unitCost * 100) / 100,
+          totalRetailValue: Math.round(endingCount * unitSelling * 100) / 100,
+        };
+      });
+  }, [catalogItems, soldQtyByCatalogMonth, monthlyCounts, draftCounts, year, selectedPhysicalMonth]);
+
+  const physicalRows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return allPhysicalRows;
+    return allPhysicalRows.filter(
+      (row) =>
+        row.item_name.toLowerCase().includes(q) ||
+        row.description.toLowerCase().includes(q) ||
+        row.size.toLowerCase().includes(q) ||
+        row.category.toLowerCase().includes(q)
+    );
+  }, [allPhysicalRows, search]);
+
+  const savedMonthsSet = useMemo(() => {
+    const set = new Set<number>();
+    for (const [k, v] of Object.entries(monthlyCounts)) {
+      if (!v.is_closed) continue;
+      const parts = k.split('::');
+      if (Number(parts[1]) === year) {
+        set.add(Number(parts[2]));
+      }
+    }
+    return set;
+  }, [monthlyCounts, year]);
+
+  const isMonthSaved = savedMonthsSet.has(selectedPhysicalMonth);
+  const hasUnsavedPhysicalEdits = useMemo(
+    () => Object.keys(draftCounts).some((k) => k.endsWith(`::${year}::${selectedPhysicalMonth}`)),
+    [draftCounts, year, selectedPhysicalMonth]
+  );
+
+  const handleDraftChange = (id: string, field: 'stock_in' | 'ending', rawVal: string) => {
+    const key = `${id}::${year}::${selectedPhysicalMonth}`;
+    if (rawVal === '') {
+      setDraftCounts((prev) => ({
+        ...prev,
+        [key]: { ...prev[key], [field]: 0 },
+      }));
+      return;
+    }
+    const parsed = Math.max(0, parseInt(rawVal, 10) || 0);
+    setDraftCounts((prev) => ({
+      ...prev,
+      [key]: { ...prev[key], [field]: parsed },
+    }));
+  };
+
+  const handleSaveMonthSnapshot = useCallback(async () => {
+    try {
+      setSavingMonth(true);
+      setError(null);
+      const items = allPhysicalRows.map((r) => ({
+        catalog_id: r.id,
+        stock_in: r.stockIn,
+        ending_count: r.endingCount,
+      }));
+      const res = await api.post('/collections/catalog/monthly-counts/save', {
+        year,
+        month: selectedPhysicalMonth,
+        items,
+      });
+      const savedList = res.data?.data || [];
+      setMonthlyCounts((prev) => {
+        const next = { ...prev };
+        for (const row of savedList) {
+          next[`${row.catalog_id}::${row.year}::${row.month}`] = {
+            stock_in: Number(row.stock_in) || 0,
+            ending_override: Number(row.ending_override) || 0,
+            is_closed: true,
+          };
+        }
+        return next;
+      });
+      setDraftCounts((prev) => {
+        const next = { ...prev };
+        const suffix = `::${year}::${selectedPhysicalMonth}`;
+        for (const k of Object.keys(next)) {
+          if (k.endsWith(suffix)) delete next[k];
+        }
+        return next;
+      });
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || 'Failed to save month physical count.');
+    } finally {
+      setSavingMonth(false);
+    }
+  }, [allPhysicalRows, year, selectedPhysicalMonth]);
+
+  const handleUnlockMonthSnapshot = useCallback(async () => {
+    try {
+      setSavingMonth(true);
+      setError(null);
+      await api.post('/collections/catalog/monthly-counts/save', {
+        year,
+        month: selectedPhysicalMonth,
+        unlock: true,
+      });
+      setMonthlyCounts((prev) => {
+        const next = { ...prev };
+        const suffix = `::${year}::${selectedPhysicalMonth}`;
+        for (const k of Object.keys(next)) {
+          if (k.endsWith(suffix)) {
+            next[k] = { ...next[k], is_closed: false };
+          }
+        }
+        return next;
+      });
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || 'Failed to unlock month.');
+    } finally {
+      setSavingMonth(false);
+    }
+  }, [year, selectedPhysicalMonth]);
+
+  const physicalTotals = useMemo(() => {
+    return physicalRows.reduce(
+      (acc, r) => {
+        acc.beg += r.begCount;
+        acc.stockIn += r.stockIn;
+        acc.sold += r.soldQty;
+        acc.ending += r.endingCount;
+        acc.costValue += r.totalCostValue;
+        acc.retailValue += r.totalRetailValue;
+        return acc;
+      },
+      { beg: 0, stockIn: 0, sold: 0, ending: 0, costValue: 0, retailValue: 0 }
+    );
+  }, [physicalRows]);
+
+  const physicalTotalPages = Math.max(1, Math.ceil(physicalRows.length / physicalPageSize));
+  const safePhysicalPage = Math.min(physicalPage, physicalTotalPages);
+  const physicalStartIdx = (safePhysicalPage - 1) * physicalPageSize;
+  const physicalEndIdx = physicalStartIdx + physicalPageSize;
+  const paginatedPhysicalRows = isPhysicalExpandedAll
+    ? physicalRows
+    : physicalRows.slice(physicalStartIdx, physicalEndIdx);
+
   return (
     <div className="space-y-4">
       {/* KPI Overview Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-stretch">
-        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-              Total Ending Inventory ({year})
-            </span>
-            <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
-              {fmt(totalEnding)}
+      {viewMode === 'physical' ? (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Ending Physical Count ({MONTHS_SHORT[selectedPhysicalMonth]} {year})
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
+                {physicalTotals.ending.toLocaleString()} units
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                Beg: {physicalTotals.beg.toLocaleString()} • +In: {physicalTotals.stockIn.toLocaleString()} • -Sold: {physicalTotals.sold.toLocaleString()}
+              </p>
             </div>
-            <p className="text-[10px] text-neutral-500">Synced with Balance Sheet Inventories</p>
+            <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+              <Boxes className="w-5 h-5" />
+            </div>
           </div>
-          <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
-            <Package className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-              Merchandise Inventory Lines
-            </span>
-            <div className="text-xl sm:text-2xl font-headline font-black text-neutral-900 dark:text-white font-mono">
-              {filteredLines.length}
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Total Inventory Value (Cost)
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-neutral-900 dark:text-white font-mono">
+                {fmt(physicalTotals.costValue)}
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                Across {physicalRows.length} catalog merchandise items
+              </p>
             </div>
-            <p className="text-[10px] text-neutral-500">{totalTxCount} linked stock / CV records</p>
+            <div className="p-3 bg-primary/10 text-primary dark:text-secondary rounded-2xl">
+              <Package className="w-5 h-5" />
+            </div>
           </div>
-          <div className="p-3 bg-primary/10 text-primary dark:text-secondary rounded-2xl">
-            <Layers className="w-5 h-5" />
-          </div>
-        </div>
 
-        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-              Prior Year Inventory ({year - 1})
-            </span>
-            <div className="text-xl sm:text-2xl font-headline font-black text-sky-700 dark:text-sky-400 font-mono">
-              {fmt(totalPrevEnding)}
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Total Retail Value
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-sky-700 dark:text-sky-400 font-mono">
+                {fmt(physicalTotals.retailValue)}
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                Est. Margin: {physicalTotals.retailValue - physicalTotals.costValue >= 0 ? '+' : ''}
+                {fmt(physicalTotals.retailValue - physicalTotals.costValue)}
+              </p>
             </div>
-            <p className="text-[10px] text-neutral-500">
-              YoY Change: {totalEnding - totalPrevEnding >= 0 ? '+' : ''}{fmt(totalEnding - totalPrevEnding)}
-            </p>
-          </div>
-          <div className="p-3 bg-sky-500/10 text-sky-700 dark:text-sky-400 rounded-2xl">
-            <TrendingUp className="w-5 h-5" />
+            <div className="p-3 bg-sky-500/10 text-sky-700 dark:text-sky-400 rounded-2xl">
+              <TrendingUp className="w-5 h-5" />
+            </div>
           </div>
         </div>
-      </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Total Ending Inventory ({year})
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
+                {fmt(totalEnding)}
+              </div>
+              <p className="text-[10px] text-neutral-500">Synced with Balance Sheet Inventories</p>
+            </div>
+            <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+              <Package className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Merchandise Inventory Lines
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-neutral-900 dark:text-white font-mono">
+                {filteredLines.length}
+              </div>
+              <p className="text-[10px] text-neutral-500">{totalTxCount} linked stock / CV records</p>
+            </div>
+            <div className="p-3 bg-primary/10 text-primary dark:text-secondary rounded-2xl">
+              <Layers className="w-5 h-5" />
+            </div>
+          </div>
+
+          <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+            <div className="space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                Prior Year Inventory ({year - 1})
+              </span>
+              <div className="text-xl sm:text-2xl font-headline font-black text-sky-700 dark:text-sky-400 font-mono">
+                {fmt(totalPrevEnding)}
+              </div>
+              <p className="text-[10px] text-neutral-500">
+                YoY Change: {totalEnding - totalPrevEnding >= 0 ? '+' : ''}{fmt(totalEnding - totalPrevEnding)}
+              </p>
+            </div>
+            <div className="p-3 bg-sky-500/10 text-sky-700 dark:text-sky-400 rounded-2xl">
+              <TrendingUp className="w-5 h-5" />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Toolbar */}
-      <div className="p-4 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search merchandise inventory item..."
-            className="w-full pl-10 pr-4 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
-          />
+      <div className="p-4 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1">
+          <div className="inline-flex items-center p-1 rounded-2xl bg-neutral-100 dark:bg-neutral-800/70 border border-outline-variant/50 shrink-0">
+            <button
+              type="button"
+              onClick={() => setViewMode('physical')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'physical'
+                  ? 'bg-[#064e3b] text-white shadow-xs'
+                  : 'text-neutral-600 dark:text-neutral-300 hover:text-on-surface dark:hover:text-white'
+              }`}
+            >
+              <Boxes className="w-3.5 h-3.5" />
+              <span>Physical Count &amp; Value</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('monthly')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                viewMode === 'monthly'
+                  ? 'bg-[#064e3b] text-white shadow-xs'
+                  : 'text-neutral-600 dark:text-neutral-300 hover:text-on-surface dark:hover:text-white'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              <span>Balance Sheet Monthly</span>
+            </button>
+          </div>
+
+          <div className="relative flex-1 max-w-md">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPhysicalPage(1);
+              }}
+              placeholder="Search merchandise inventory item..."
+              className="w-full pl-10 pr-4 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
@@ -469,7 +837,7 @@ export default function InventorySummaryTab({
         </div>
       )}
 
-      {/* Monthly Cost Breakdown Table */}
+      {/* Monthly Cost Breakdown Table / Physical Count Table */}
       {loading ? (
         <div className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -478,6 +846,338 @@ export default function InventorySummaryTab({
             <SkeletonCard />
           </div>
           <Skeleton className="h-64 w-full rounded-3xl" />
+        </div>
+      ) : viewMode === 'physical' ? (
+        <div className="rounded-3xl border border-outline-variant/60 bg-white dark:bg-surface-container-low shadow-xs overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-outline-variant/50 bg-neutral-50/70 dark:bg-surface-container space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="flex items-center gap-2">
+                  <h4 className="font-headline text-xs font-black uppercase tracking-wider text-on-surface dark:text-white">
+                    Monthly Physical Count &amp; Valuation — {MONTHS_FULL[selectedPhysicalMonth]} {year}
+                  </h4>
+                  {isMonthSaved ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
+                      <Lock className="w-3 h-3" />
+                      <span>Saved</span>
+                    </span>
+                  ) : hasUnsavedPhysicalEdits ? (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                      Unsaved edits
+                    </span>
+                  ) : null}
+                </div>
+                <p className="text-[11px] text-neutral-500">
+                  Edit + Stock In or End Count directly, then click Save {MONTHS_SHORT[selectedPhysicalMonth]} {year} to lock that month&apos;s total and carry it forward.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold">
+                  {physicalRows.length} {physicalRows.length === 1 ? 'item' : 'items'}
+                </span>
+                {isMonthSaved ? (
+                  <button
+                    type="button"
+                    disabled={savingMonth}
+                    onClick={handleUnlockMonthSnapshot}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-xs font-bold text-on-surface dark:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    <span>Edit {MONTHS_SHORT[selectedPhysicalMonth]}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={savingMonth || allPhysicalRows.length === 0}
+                    onClick={handleSaveMonthSnapshot}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{savingMonth ? 'Saving...' : `Save ${MONTHS_SHORT[selectedPhysicalMonth]} ${year}`}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1">
+              {MONTHS_SHORT.map((m, mIdx) => {
+                const isActive = selectedPhysicalMonth === mIdx;
+                const isSavedPill = savedMonthsSet.has(mIdx);
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setSelectedPhysicalMonth(mIdx)}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#064e3b] text-white shadow-xs'
+                        : isSavedPill
+                        ? 'bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800/60 hover:bg-emerald-100/70'
+                        : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                    }`}
+                  >
+                    <span>{m}</span>
+                    {isSavedPill && (
+                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-300' : 'bg-emerald-500'}`} />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="overflow-x-auto custom-scrollbar">
+            <table className="w-full text-xs text-left border-collapse">
+              <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                <tr>
+                  <th className="p-3 min-w-[210px] border-r border-outline-variant/40">Merchandise Item</th>
+                  <th className="p-3 text-center whitespace-nowrap border-r border-outline-variant/40">Size</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Beg Count</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">+ Stock In</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">- Sold ({MONTHS_SHORT[selectedPhysicalMonth]})</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/60 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-300">
+                    End Count
+                  </th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Unit Cost (₱)</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/60 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-300">
+                    End Cost Value (₱)
+                  </th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Unit Selling (₱)</th>
+                  <th className="p-3 text-right whitespace-nowrap">End Retail Value (₱)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-outline-variant/35">
+                {physicalRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={10} className="p-8 text-center text-neutral-500 italic">
+                      No merchandise catalog items found matching &ldquo;{search}&rdquo;.
+                    </td>
+                  </tr>
+                ) : (
+                  paginatedPhysicalRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-emerald-50/40 dark:hover:bg-emerald-950/15 transition-colors">
+                        <td className="p-3 border-r border-outline-variant/40">
+                          <div className="font-bold text-on-surface dark:text-white">{row.item_name}</div>
+                          {row.description && (
+                            <div className="text-[10px] text-neutral-500 truncate max-w-[240px]">{row.description}</div>
+                          )}
+                        </td>
+                        <td className="p-3 text-center whitespace-nowrap border-r border-outline-variant/40">
+                          {row.size ? (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                              {row.size}
+                            </span>
+                          ) : (
+                            <span className="text-neutral-400">—</span>
+                          )}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
+                          {row.begCount.toLocaleString()}
+                        </td>
+                        <td className="p-2 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
+                          {isMonthSaved ? (
+                            <span className="px-2 text-neutral-700 dark:text-neutral-200 font-semibold">
+                              {row.stockIn === 0 ? '0' : `+${row.stockIn.toLocaleString()}`}
+                            </span>
+                          ) : (
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.stockIn}
+                              onChange={(e) => handleDraftChange(row.id, 'stock_in', e.target.value)}
+                              className="w-20 px-2 py-1 text-right text-xs font-mono font-semibold rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-900 text-on-surface dark:text-white focus:border-emerald-500 outline-none"
+                            />
+                          )}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400 font-semibold">
+                          {row.soldQty === 0 ? '—' : row.soldQty.toLocaleString()}
+                        </td>
+                        <td
+                          className={`p-2 text-right font-mono font-black whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/35 dark:bg-emerald-950/15 ${
+                            row.endingCount > 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : row.endingCount < 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-neutral-400'
+                          }`}
+                        >
+                          {isMonthSaved ? (
+                            <span className="px-2">{row.endingCount.toLocaleString()}</span>
+                          ) : (
+                            <input
+                              type="number"
+                              min={0}
+                              value={row.endingCount}
+                              onChange={(e) => handleDraftChange(row.id, 'ending', e.target.value)}
+                              className="w-20 px-2 py-1 text-right text-xs font-mono font-black rounded-lg border border-emerald-500/40 bg-white dark:bg-neutral-900 text-emerald-700 dark:text-emerald-300 focus:border-emerald-500 outline-none"
+                            />
+                          )}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
+                          {row.unitCost === 0 ? '—' : fmt(row.unitCost)}
+                        </td>
+                        <td className="p-3 text-right font-mono font-bold whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/35 dark:bg-emerald-950/15 text-emerald-700 dark:text-emerald-400">
+                          {fmt(row.totalCostValue)}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
+                          {row.unitSelling === 0 ? '—' : fmt(row.unitSelling)}
+                        </td>
+                        <td className="p-3 text-right font-mono font-semibold whitespace-nowrap text-sky-700 dark:text-sky-400">
+                          {fmt(row.totalRetailValue)}
+                        </td>
+                      </tr>
+                    ))
+                )}
+              </tbody>
+              {physicalRows.length > 0 && (
+                <tfoot className="bg-[#064e3b] text-white font-mono font-black text-xs border-t-2 border-emerald-800">
+                  <tr>
+                    <td colSpan={2} className="p-3 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                      Total ({MONTHS_SHORT[selectedPhysicalMonth]} {year})
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                      {physicalTotals.beg.toLocaleString()}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                      {physicalTotals.stockIn.toLocaleString()}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                      {physicalTotals.sold.toLocaleString()}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-emerald-200">
+                      {physicalTotals.ending.toLocaleString()}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">—</td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-emerald-200">
+                      {fmt(physicalTotals.costValue)}
+                    </td>
+                    <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">—</td>
+                    <td className="p-3 text-right whitespace-nowrap text-sky-200">
+                      {fmt(physicalTotals.retailValue)}
+                    </td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+
+          {physicalRows.length > 0 && (
+            <div className="border-t border-outline-variant/60 px-4 py-3 bg-neutral-50/50 dark:bg-surface-container-low/40 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+              <div className="flex flex-wrap items-center gap-3 text-neutral-600 dark:text-neutral-400">
+                <span>
+                  {isPhysicalExpandedAll ? (
+                    <>
+                      Displaying all{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {physicalRows.length}
+                      </strong>{' '}
+                      items
+                    </>
+                  ) : (
+                    <>
+                      Displaying{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {physicalStartIdx + 1}
+                      </strong>{' '}
+                      -{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {Math.min(physicalEndIdx, physicalRows.length)}
+                      </strong>{' '}
+                      of{' '}
+                      <strong className="font-bold text-neutral-900 dark:text-white font-mono">
+                        {physicalRows.length}
+                      </strong>{' '}
+                      items
+                    </>
+                  )}
+                </span>
+
+                {!isPhysicalExpandedAll && (
+                  <div className="flex items-center gap-1.5 ml-0 sm:ml-2 pl-0 sm:pl-2 border-l-0 sm:border-l border-outline-variant/60">
+                    <span className="text-neutral-500 text-[11px]">Rows:</span>
+                    <AnimatedSelect
+                      value={String(physicalPageSize)}
+                      onChange={(val) => {
+                        setPhysicalPageSize(Number(val));
+                        setPhysicalPage(1);
+                      }}
+                      openUpwards
+                      className="min-w-[82px]"
+                      options={[15, 25, 50, 100].map((n) => ({ value: String(n), label: String(n) }))}
+                    />
+                  </div>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-1.5 justify-center">
+                {isPhysicalExpandedAll ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsPhysicalExpandedAll(false)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+                  >
+                    <Minimize2 className="w-3.5 h-3.5 text-primary dark:text-secondary" />
+                    <span>Minimize Table</span>
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      disabled={safePhysicalPage === 1}
+                      onClick={() => setPhysicalPage((prev) => Math.max(1, prev - 1))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-neutral-700 dark:text-neutral-300"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Previous</span>
+                    </button>
+
+                    {getPaginationNumbers(safePhysicalPage, physicalTotalPages).map((p, idx) =>
+                      p === '...' ? (
+                        <span
+                          key={`phys-ellipsis-${idx}`}
+                          className="w-7 h-7 flex items-center justify-center text-xs text-neutral-400 font-bold select-none"
+                        >
+                          ...
+                        </span>
+                      ) : (
+                        <button
+                          key={`phys-page-${p}`}
+                          type="button"
+                          onClick={() => setPhysicalPage(Number(p))}
+                          className={`w-7 h-7 rounded-full text-xs font-bold border transition-all cursor-pointer ${
+                            safePhysicalPage === Number(p)
+                              ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 border-primary dark:border-secondary shadow-xs'
+                              : 'border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+                          }`}
+                        >
+                          {p}
+                        </button>
+                      )
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={safePhysicalPage === physicalTotalPages}
+                      onClick={() => setPhysicalPage((prev) => Math.min(physicalTotalPages, prev + 1))}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 border border-outline-variant/60 rounded-full text-xs font-bold hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-neutral-700 dark:text-neutral-300"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+
+                    {physicalRows.length > physicalPageSize && (
+                      <button
+                        type="button"
+                        onClick={() => setIsPhysicalExpandedAll(true)}
+                        className="ml-1 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-primary/30 bg-primary/5 hover:bg-primary/10 dark:bg-secondary/10 dark:hover:bg-secondary/20 text-primary dark:text-secondary text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
+                      >
+                        <Maximize2 className="w-3.5 h-3.5" />
+                        <span>All</span>
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="rounded-3xl border border-outline-variant/60 bg-white dark:bg-surface-container-low shadow-xs overflow-hidden">
@@ -865,19 +1565,16 @@ export default function InventorySummaryTab({
                 {!isLedgerExpandedAll && (
                   <div className="flex items-center gap-1.5 ml-0 sm:ml-2 pl-0 sm:pl-2 border-l-0 sm:border-l border-outline-variant/60">
                     <span className="text-neutral-500 text-[11px]">Rows:</span>
-                    <select
-                      value={ledgerPageSize}
-                      onChange={(e) => {
-                        setLedgerPageSize(Number(e.target.value));
+                    <AnimatedSelect
+                      value={String(ledgerPageSize)}
+                      onChange={(val) => {
+                        setLedgerPageSize(Number(val));
                         setLedgerPage(1);
                       }}
-                      className="px-2 py-1 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 text-neutral-800 dark:text-neutral-200 text-xs font-semibold focus:outline-none focus:border-primary cursor-pointer"
-                    >
-                      <option value={10}>10</option>
-                      <option value={25}>25</option>
-                      <option value={50}>50</option>
-                      <option value={100}>100</option>
-                    </select>
+                      openUpwards
+                      className="min-w-[82px]"
+                      options={[10, 25, 50, 100].map((n) => ({ value: String(n), label: String(n) }))}
+                    />
                   </div>
                 )}
               </div>
