@@ -451,9 +451,15 @@ export default function InventorySummaryTab({
         const itemKey = itemName.toLowerCase();
         const sizeKey = size.toLowerCase();
 
+        const isZeroStockPeriod = (y: number, m: number) => y < 2026 || (y === 2026 && m <= 9);
+
         // Roll forward prior year (Jan..Dec) to get starting balance for Jan of target year
         let runningEnd = 0;
         for (let m = 0; m < 12; m++) {
+          if (isZeroStockPeriod(year - 1, m)) {
+            runningEnd = 0;
+            continue;
+          }
           const rec = monthlyCounts[`${id}::${year - 1}::${m}`];
           const stockIn = rec?.stock_in ?? 0;
           const sold = getSold(itemKey, sizeKey, year - 1, m);
@@ -469,6 +475,17 @@ export default function InventorySummaryTab({
         let isManualEnding = false;
 
         for (let m = 0; m < 12; m++) {
+          if (isZeroStockPeriod(year, m)) {
+            if (m === selectedPhysicalMonth) {
+              begCount = 0;
+              stockIn = 0;
+              soldQty = 0;
+              endingCount = 0;
+              isManualEnding = false;
+            }
+            runningEnd = 0;
+            continue;
+          }
           const mBeg = runningEnd;
           const key = `${id}::${year}::${m}`;
           const rec = monthlyCounts[key];
@@ -541,6 +558,7 @@ export default function InventorySummaryTab({
     return set;
   }, [monthlyCounts, year]);
 
+  const isPreStartMonth = year < 2026 || (year === 2026 && selectedPhysicalMonth <= 9);
   const isMonthSaved = savedMonthsSet.has(selectedPhysicalMonth);
   const hasUnsavedPhysicalEdits = useMemo(
     () => Object.keys(draftCounts).some((k) => k.endsWith(`::${year}::${selectedPhysicalMonth}`)),
@@ -875,7 +893,11 @@ export default function InventorySummaryTab({
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold">
                   {physicalRows.length} {physicalRows.length === 1 ? 'item' : 'items'}
                 </span>
-                {isMonthSaved ? (
+                {isPreStartMonth ? (
+                  <span className="px-3 py-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-[11px] font-bold text-neutral-500">
+                    Starts Nov 2026
+                  </span>
+                ) : isMonthSaved ? (
                   <button
                     type="button"
                     disabled={savingMonth}
@@ -973,7 +995,7 @@ export default function InventorySummaryTab({
                           {row.begCount.toLocaleString()}
                         </td>
                         <td className="p-2 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
-                          {isMonthSaved ? (
+                          {isMonthSaved || isPreStartMonth ? (
                             <span className="px-2 text-neutral-700 dark:text-neutral-200 font-semibold">
                               {row.stockIn === 0 ? '0' : `+${row.stockIn.toLocaleString()}`}
                             </span>
@@ -999,7 +1021,7 @@ export default function InventorySummaryTab({
                               : 'text-neutral-400'
                           }`}
                         >
-                          {isMonthSaved ? (
+                          {isMonthSaved || isPreStartMonth ? (
                             <span className="px-2">{row.endingCount.toLocaleString()}</span>
                           ) : (
                             <input
