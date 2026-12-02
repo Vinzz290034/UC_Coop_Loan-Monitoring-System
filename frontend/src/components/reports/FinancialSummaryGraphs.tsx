@@ -97,9 +97,10 @@ export default function FinancialSummaryGraphs({
   // Compute live Statement of Operations figures (YTD & This Month) when available
   const sooMetrics = useMemo(() => {
     if (!soo) return null;
+    const now = new Date();
     const endMonthIdx = period === 'monthly'
       ? Math.max(0, Math.min(11, (month || 1) - 1))
-      : (year === 2026 ? 10 : 11);
+      : (year === now.getFullYear() ? now.getMonth() : year < now.getFullYear() ? 11 : 0);
 
     const sumSection = (sec: any, idxEnd: number) =>
       (sec?.groups || []).reduce(

@@ -3584,9 +3584,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
         const rc = sooCur.reclass || {};
         const rcAt = (key, m) => (rc[key] || [])[m] || 0;
         const cum = { purchases: 0, cogs: 0, capexOE: 0, capexFF: 0, repay: 0, withdraw: 0, ee: 0, cetf: 0, refund: 0, lockerDep: 0 };
-        // The cooperative's active operations for 2026 run from January to November (months 0 to 10).
+        // Run through all 12 months (January to December)
         const MONTH_NAMES_FS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-        for (let m = 0; m <= 10; m++) {
+        for (let m = 0; m < 12; m++) {
           const mRev = revLines.reduce((sum, l) => sum + ((l.current || [])[m] || 0), 0);
           const mExp = expLines.reduce((sum, l) => sum + ((l.current || [])[m] || 0), 0);
           const mNet = Math.round((mRev - mExp) * 100) / 100;
@@ -3647,12 +3647,6 @@ export const getFinancialStatementReport = async (req, res, next) => {
             }
           }
         }
-        // Month 11 (December) has not operated yet; carry forward November's position
-        stores.net_surplus_period.current[11] = stores.net_surplus_period.current[10];
-        stores.cash_in_vault.current[11] = stores.cash_in_vault.current[10];
-        stores.cib_metrobank.current[11] = stores.cib_metrobank.current[10];
-        ['inv_net_movement', 'office_equipment', 'furnitures_fixtures', 'loans_payable', 'common_shares', 'ap_others', 'cetf_fund', 'locker_deposit_payable']
-          .forEach(k => { stores[k].current[11] = stores[k].current[10]; });
         if (Array.isArray(rc.locker_deposit_transactions)) {
           stores.locker_deposit_payable.transactions.push(...rc.locker_deposit_transactions);
         }
@@ -3803,7 +3797,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
               particulars: det?.remarks || detAcc
             });
             const mIdx = d.getMonth();
-            if (mIdx >= 0 && mIdx <= 10) {
+            if (mIdx >= 0 && mIdx <= 11) {
               for (let cm = mIdx; cm < 12; cm++) {
                 extraSt.current[cm] = Math.round(((extraSt.current[cm] || 0) + detAmt) * 100) / 100;
                 stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - detAmt) * 100) / 100;
