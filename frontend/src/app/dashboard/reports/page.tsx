@@ -5234,6 +5234,32 @@ function ReportsPageContent() {
               </div>
 
               <div>
+                <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1.5">
+                  Book of Account Type
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {BOOK_ACCOUNT_TYPES.map(bt => {
+                    const isSelected = String(accountToEdit.accountType || '').toLowerCase() === bt.value.toLowerCase();
+                    return (
+                      <button
+                        key={bt.value}
+                        type="button"
+                        onClick={() => setAccountToEdit(prev => prev ? { ...prev, accountType: bt.value } : null)}
+                        className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all text-center flex items-center justify-center gap-1.5 cursor-pointer ${
+                          isSelected
+                            ? `${bt.color} ring-2 ring-emerald-500 shadow-xs font-black`
+                            : 'border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-100 dark:hover:bg-neutral-700/50'
+                        }`}
+                      >
+                        {isSelected && <Check className="w-3.5 h-3.5 shrink-0" />}
+                        <span>{bt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
                 <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
                   Description
                 </label>
