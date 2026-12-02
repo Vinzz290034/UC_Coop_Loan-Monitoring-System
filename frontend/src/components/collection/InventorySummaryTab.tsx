@@ -1,0 +1,902 @@
+'use client';
+
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import { createPortal } from 'react-dom';
+import api from '@/lib/api';
+import AnimatedSelect from '@/components/ui/AnimatedSelect';
+import { Skeleton, SkeletonCard } from '@/components/ui/Skeleton';
+import type { CollectionItem } from '@/types/collection';
+import {
+  Package,
+  Search,
+  RefreshCw,
+  ExternalLink,
+  Layers,
+  X,
+  TrendingUp,
+  ChevronLeft,
+  ChevronRight,
+  ArrowLeft,
+} from 'lucide-react';
+
+interface InventoryTx {
+  date: string;
+  month?: number | null;
+  year?: number;
+  payee?: string;
+  particulars?: string;
+  voucher_no?: string | null;
+  voucher_id?: string | number | null;
+  or_no?: string | null;
+  source?: string;
+  amount: number;
+}
+
+interface InventoryLine {
+  title: string;
+  description: string;
+  always_show?: boolean;
+  is_deduction?: boolean;
+  current: number[];
+  previous: number[];
+  transactions: InventoryTx[];
+}
+
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_FULL = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+
+const fmt = (n: number) =>
+  `₱${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export default function InventorySummaryTab({
+  collections = [],
+  parseDate,
+}: {
+  collections?: CollectionItem[];
+  parseDate?: (raw: string) => { year: string | null; month: number | null; dateKey: string | null };
+}) {
+  const [year, setYear] = useState<number>(2026);
+  const [search, setSearch] = useState('');
+  const [lines, setLines] = useState<InventoryLine[]>([]);
+  const [catalogItems, setCatalogItems] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [selectedLine, setSelectedLine] = useState<InventoryLine | null>(null);
+  const [selectedMonth, setSelectedMonth] = useState<number | null>(null);
+  const [selectedMonthItem, setSelectedMonthItem] = useState<InventoryLine | null>(null);
+  const [isFadingMonths, setIsFadingMonths] = useState(false);
+  const [modalAllMonths, setModalAllMonths] = useState(false);
+
+  const handleSelectMonth = (monthIdx: number | null) => {
+    setIsFadingMonths(true);
+    setTimeout(() => {
+      setSelectedMonth(monthIdx);
+      setSelectedMonthItem(null);
+      setIsFadingMonths(false);
+    }, 220);
+  };
+
+  const handleSelectMonthItem = (line: InventoryLine | null) => {
+    setIsFadingMonths(true);
+    setTimeout(() => {
+      setSelectedMonthItem(line);
+      setIsFadingMonths(false);
+    }, 180);
+  };
+
+  const loadInventorySummary = useCallback(async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const [fsRes, catRes] = await Promise.all([
+        api.get('/reports/financial-statement', { params: { year } }),
+        api.get('/collections/catalog').catch(() => ({ data: { data: [] } })),
+      ]);
+      const assetSections = fsRes.data?.statement?.assets || [];
+      let invLines: InventoryLine[] = [];
+      for (const sec of assetSections) {
+        const invGroup = (sec.groups || []).find((g: any) => String(g.title || '').toLowerCase() === 'inventories');
+        if (invGroup && Array.isArray(invGroup.lines)) {
+          invLines = invGroup.lines;
+          break;
+        }
+      }
+      setLines(invLines);
+      setCatalogItems(catRes.data?.data || catRes.data?.items || []);
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || 'Failed to load merchandise inventory summary.');
+    } finally {
+      setLoading(false);
+    }
+  }, [year]);
+
+  useEffect(() => {
+    loadInventorySummary();
+  }, [loadInventorySummary]);
+
+  const filteredLines = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return lines;
+    return lines.filter(
+      (l) =>
+        l.title.toLowerCase().includes(q) ||
+        (l.description || '').toLowerCase().includes(q)
+    );
+  }, [lines, search]);
+
+  const totalsByMonth = useMemo(() => {
+    const cur = Array(12).fill(0);
+    const prev = Array(12).fill(0);
+    for (const l of filteredLines) {
+      for (let m = 0; m < 12; m++) {
+        cur[m] += Number(l.current?.[m]) || 0;
+        prev[m] += Number(l.previous?.[m]) || 0;
+      }
+    }
+    return { cur, prev };
+  }, [filteredLines]);
+
+  const totalEnding = totalsByMonth.cur[11] || 0;
+  const totalPrevEnding = totalsByMonth.prev[11] || 0;
+  const totalTxCount = useMemo(
+    () => filteredLines.reduce((sum, l) => sum + (l.transactions?.length || 0), 0),
+    [filteredLines]
+  );
+
+  // Lookup unit cost from Sales Registry catalog for a Merchandise Inventory line
+  const getUnitCostForLine = useCallback(
+    (title: string): number => {
+      const clean = title.replace(/^Merchandise Inventory\s*-\s*/i, '').trim().toLowerCase();
+      if (!clean || clean.includes('inventory purchases less')) return 0;
+      const matches = catalogItems.filter((c: any) => {
+        const itemN = String(c.item_name || '').trim().toLowerCase();
+        const catN = String(c.category || '').trim().toLowerCase();
+        return itemN === clean || itemN.includes(clean) || clean.includes(itemN) || catN === clean;
+      });
+      const validCosts = matches.map((m: any) => parseFloat(String(m.cost_price)) || 0).filter((v: number) => v > 0);
+      if (validCosts.length === 0) return 0;
+      return validCosts.reduce((a: number, b: number) => a + b, 0) / validCosts.length;
+    },
+    [catalogItems]
+  );
+
+  // Match a Collection merchandise item (from Sales & Services) to a Merchandise Inventory line
+  const doesCollectionItemMatchLine = useCallback((lineTitle: string, colItemName: string, colDesc = '') => {
+    const cleanLine = lineTitle.replace(/^Merchandise Inventory\s*-\s*/i, '').trim().toLowerCase();
+    if (!cleanLine || cleanLine.includes('inventory purchases less')) return false;
+    const itemLower = String(colItemName || '').trim().toLowerCase();
+    const descLower = String(colDesc || '').trim().toLowerCase();
+    const combined = `${itemLower} ${descLower}`.trim();
+    if (!combined) return false;
+    if (itemLower === cleanLine || combined.includes(cleanLine) || (itemLower.length >= 3 && cleanLine.includes(itemLower))) {
+      return true;
+    }
+    if (cleanLine === 'accessories' && /accessor|belt|buckle|insignia/.test(combined)) return true;
+    if (cleanLine === 'type a&b' && /type\s*a|type\s*b/.test(combined)) return true;
+    if (cleanLine === 'pe uniform' && /\bpe\b/.test(combined)) return true;
+    if (cleanLine === 'laundry soap' && /soap|detergent/.test(combined)) return true;
+    if (cleanLine === 'big buttons' && /button/.test(combined)) return true;
+    return false;
+  }, []);
+
+  // Collect exact Collection merchandise line items for a given month & year
+  const getCollectionEntriesForLineInMonth = useCallback(
+    (lineTitle: string, monthIdx: number) => {
+      const entries: {
+        date: string;
+        or_no: string;
+        payee: string;
+        item: string;
+        size: string;
+        qty: number;
+        unitCost: number;
+        totalCost: number;
+        unitSelling: number;
+        totalSelling: number;
+        diff: number;
+      }[] = [];
+
+      for (const col of collections) {
+        if ((col.status || '').toLowerCase() === 'cancelled') continue;
+        if (col.tab !== 'sales_services' && col.tab !== 'sales') continue;
+        const parsed = parseDate
+          ? parseDate(col.date)
+          : (() => {
+              const d = new Date(col.date);
+              return isNaN(d.getTime())
+                ? { year: null, month: null, dateKey: null }
+                : { year: String(d.getFullYear()), month: d.getMonth(), dateKey: d.toISOString().slice(0, 10) };
+            })();
+        if (parsed.year && Number(parsed.year) !== year) continue;
+        if (parsed.month !== monthIdx) continue;
+
+        const items = Array.isArray(col.items) ? col.items : [];
+        for (const it of items) {
+          if (it.item_type === 'service') continue;
+          if (!doesCollectionItemMatchLine(lineTitle, it.item, it.description)) continue;
+          const qty = parseFloat(String(it.quantity)) || 0;
+          const unitCost = parseFloat(String(it.cost_price)) || 0;
+          const unitSelling = parseFloat(String(it.selling_price)) || 0;
+          const totalCost = Math.round(qty * unitCost * 100) / 100;
+          const totalSelling = Math.round(qty * unitSelling * 100) / 100;
+          entries.push({
+            date: parsed.dateKey || col.date || 'N/A',
+            or_no: col.or_no ? `OR #${col.or_no}` : 'OR',
+            payee: col.payor_name || 'Customer',
+            item: it.item + (it.size ? ` (${it.size})` : ''),
+            size: it.size || '',
+            qty,
+            unitCost,
+            totalCost,
+            unitSelling,
+            totalSelling,
+            diff: Math.round((totalSelling - totalCost) * 100) / 100,
+          });
+        }
+      }
+
+      return entries.sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+    },
+    [collections, parseDate, year, doesCollectionItemMatchLine]
+  );
+
+  // Per-month summary rows for all merchandise when a month is selected (Level 2)
+  const monthDetailRows = useMemo(() => {
+    if (selectedMonth === null) return [];
+    const targetMonthNum = selectedMonth + 1;
+    return filteredLines.map((line) => {
+      const begCost = selectedMonth === 0 ? 0 : Number(line.current?.[selectedMonth - 1]) || 0;
+      const endCost = Number(line.current?.[selectedMonth]) || 0;
+      const monthTxs = (line.transactions || []).filter((tx) => {
+        const txM = tx.month || (tx.date && tx.date !== 'N/A' ? Number(tx.date.slice(5, 7)) : null);
+        return txM === targetMonthNum;
+      });
+      const colEntries = getCollectionEntriesForLineInMonth(line.title, selectedMonth);
+      const soldQty = colEntries.reduce((s, e) => s + e.qty, 0);
+      const totalItemCost = colEntries.reduce((s, e) => s + e.totalCost, 0);
+      const totalSelling = colEntries.reduce((s, e) => s + e.totalSelling, 0);
+      const cvPurchasesCost = monthTxs
+        .filter((tx) => tx.source !== 'opening_inventory')
+        .reduce((s, tx) => s + (Number(tx.amount) || 0), 0);
+      const unitCost = getUnitCostForLine(line.title);
+      return {
+        line,
+        unitCost,
+        begCost,
+        soldQty,
+        totalItemCost,
+        totalSelling,
+        cvPurchasesCost,
+        endCost,
+        monthTxs,
+        colEntries,
+        recordCount: colEntries.length + monthTxs.length,
+      };
+    });
+  }, [selectedMonth, filteredLines, getUnitCostForLine, getCollectionEntriesForLineInMonth]);
+
+  // Level 3: Individual ledger rows for the selected merchandise in the selected month
+  const selectedItemLedger = useMemo(() => {
+    if (selectedMonth === null || !selectedMonthItem) return null;
+    const targetMonthNum = selectedMonth + 1;
+    const begCost = selectedMonth === 0 ? 0 : Number(selectedMonthItem.current?.[selectedMonth - 1]) || 0;
+    const endCost = Number(selectedMonthItem.current?.[selectedMonth]) || 0;
+    const colEntries = getCollectionEntriesForLineInMonth(selectedMonthItem.title, selectedMonth);
+    const monthTxs = [...(selectedMonthItem.transactions || [])]
+      .filter((tx) => {
+        const txM = tx.month || (tx.date && tx.date !== 'N/A' ? Number(tx.date.slice(5, 7)) : null);
+        return txM === targetMonthNum;
+      })
+      .sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+
+    type LedgerRow = {
+      date: string;
+      ref: string;
+      particulars: string;
+      qty: number | null;
+      unitCost: number;
+      totalCost: number;
+      unitSelling: number;
+      totalSelling: number;
+      diff: number;
+    };
+
+    const rows: LedgerRow[] = [
+      ...colEntries.map((e) => ({
+        date: e.date,
+        ref: e.or_no,
+        particulars: `${e.payee} — ${e.item}`,
+        qty: e.qty,
+        unitCost: e.unitCost,
+        totalCost: e.totalCost,
+        unitSelling: e.unitSelling,
+        totalSelling: e.totalSelling,
+        diff: e.diff,
+      })),
+      ...monthTxs.map((tx) => {
+        const isOpening = tx.source === 'opening_inventory';
+        const amt = Number(tx.amount) || 0;
+        return {
+          date: tx.date,
+          ref: tx.voucher_no || tx.or_no || (isOpening ? 'OPENING' : 'CV'),
+          particulars: tx.particulars || tx.payee || 'Stock / Check Voucher',
+          qty: null,
+          unitCost: 0,
+          totalCost: amt,
+          unitSelling: 0,
+          totalSelling: 0,
+          diff: 0,
+        };
+      }),
+    ].sort((a, b) => (a.date > b.date ? 1 : a.date < b.date ? -1 : 0));
+
+    const totalQty = colEntries.reduce((s, e) => s + e.qty, 0);
+    const totalCost = rows.reduce((s, r) => s + r.totalCost, 0);
+    const totalSelling = rows.reduce((s, r) => s + r.totalSelling, 0);
+    const totalDiff = Math.round((totalSelling - colEntries.reduce((s, e) => s + e.totalCost, 0)) * 100) / 100;
+
+    return {
+      begCost,
+      endCost,
+      totalQty,
+      totalCost,
+      totalSelling,
+      totalDiff,
+      rows,
+    };
+  }, [selectedMonth, selectedMonthItem, getCollectionEntriesForLineInMonth]);
+
+  return (
+    <div className="space-y-4">
+      {/* KPI Overview Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-stretch">
+        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              Total Ending Inventory ({year})
+            </span>
+            <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
+              {fmt(totalEnding)}
+            </div>
+            <p className="text-[10px] text-neutral-500">Synced with Balance Sheet Inventories</p>
+          </div>
+          <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
+            <Package className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              Merchandise Inventory Lines
+            </span>
+            <div className="text-xl sm:text-2xl font-headline font-black text-neutral-900 dark:text-white font-mono">
+              {filteredLines.length}
+            </div>
+            <p className="text-[10px] text-neutral-500">{totalTxCount} linked stock / CV records</p>
+          </div>
+          <div className="p-3 bg-primary/10 text-primary dark:text-secondary rounded-2xl">
+            <Layers className="w-5 h-5" />
+          </div>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
+          <div className="space-y-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+              Prior Year Inventory ({year - 1})
+            </span>
+            <div className="text-xl sm:text-2xl font-headline font-black text-sky-700 dark:text-sky-400 font-mono">
+              {fmt(totalPrevEnding)}
+            </div>
+            <p className="text-[10px] text-neutral-500">
+              YoY Change: {totalEnding - totalPrevEnding >= 0 ? '+' : ''}{fmt(totalEnding - totalPrevEnding)}
+            </p>
+          </div>
+          <div className="p-3 bg-sky-500/10 text-sky-700 dark:text-sky-400 rounded-2xl">
+            <TrendingUp className="w-5 h-5" />
+          </div>
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="p-4 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="relative flex-1 max-w-md">
+          <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search merchandise inventory item..."
+            className="w-full pl-10 pr-4 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+          />
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 self-end sm:self-auto">
+          <AnimatedSelect
+            value={String(year)}
+            onChange={(val) => setYear(Number(val))}
+            className="min-w-[115px]"
+            options={[2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
+          />
+          <button
+            type="button"
+            onClick={loadInventorySummary}
+            className="p-2 rounded-xl border border-outline-variant/60 hover:bg-neutral/5 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+            title="Refresh inventory summary"
+          >
+            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+          </button>
+          <Link
+            href={`/dashboard/reports?tab=financial_statement&year=${year}`}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-all"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            <span>Open Balance Sheet (Inventories)</span>
+          </Link>
+        </div>
+      </div>
+
+      {error && (
+        <div className="p-3 rounded-xl border border-rose-300 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300 text-xs font-bold">
+          {error}
+        </div>
+      )}
+
+      {/* Monthly Cost Breakdown Table */}
+      {loading ? (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <SkeletonCard />
+            <SkeletonCard />
+            <SkeletonCard />
+          </div>
+          <Skeleton className="h-64 w-full rounded-3xl" />
+        </div>
+      ) : (
+        <div className="rounded-3xl border border-outline-variant/60 bg-white dark:bg-surface-container-low shadow-xs overflow-hidden">
+          <div className={`overflow-x-auto custom-scrollbar transition-all duration-300 ease-in-out ${isFadingMonths ? 'opacity-25 scale-[0.995]' : 'opacity-100 scale-100'}`}>
+            {selectedMonth === null ? (
+              <table className="w-full text-[10.5px] text-left border-collapse">
+                <thead className="bg-neutral-50 dark:bg-surface-container text-[9.5px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                  <tr>
+                    <th className="px-2.5 py-2.5 min-w-[165px] max-w-[210px] border-r border-outline-variant/40">
+                      Merchandise Inventory
+                    </th>
+                    {MONTHS_SHORT.map((m, idx) => (
+                      <th key={m} className="px-1 py-2 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectMonth(idx)}
+                          className="px-1.5 py-1 rounded-lg hover:bg-emerald-500/15 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer font-bold uppercase"
+                          title={`Inspect ${MONTHS_FULL[idx]} ${year} breakdown`}
+                        >
+                          {m}
+                        </button>
+                      </th>
+                    ))}
+                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-l border-outline-variant/40">
+                      Ending
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {filteredLines.length === 0 ? (
+                    <tr>
+                      <td colSpan={14} className="p-8 text-center text-neutral-500 italic">
+                        No merchandise inventory accounts found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLines.map((line) => {
+                      const ending = Number(line.current?.[11]) || 0;
+                      const txCount = line.transactions?.length || 0;
+                      return (
+                        <tr key={line.title} className="hover:bg-neutral/5 transition-colors">
+                          <td className="px-2.5 py-2 border-r border-outline-variant/40">
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="font-bold text-[11px] text-on-surface dark:text-white leading-tight">
+                                {line.title}
+                              </span>
+                              {txCount > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedLine(line)}
+                                  className="px-1.5 py-0.5 rounded-full text-[9.5px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 hover:bg-emerald-500/20 cursor-pointer shrink-0"
+                                  title="View opening balance & Check Voucher entries"
+                                >
+                                  {txCount}
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                          {MONTHS_SHORT.map((m, idx) => {
+                            const val = Number(line.current?.[idx]) || 0;
+                            return (
+                              <td
+                                key={m}
+                                onClick={() => handleSelectMonth(idx)}
+                                className={`px-1.5 py-2 text-right font-mono whitespace-nowrap cursor-pointer transition-colors hover:bg-emerald-500/5 ${
+                                  val < 0
+                                    ? 'text-rose-600 dark:text-rose-400 font-semibold'
+                                    : val > 0
+                                    ? 'text-neutral-800 dark:text-neutral-200 font-medium'
+                                    : 'text-neutral-400'
+                                }`}
+                                title={`Click to open ${MONTHS_FULL[idx]} ${year}`}
+                              >
+                                {val === 0 ? '—' : fmt(val)}
+                              </td>
+                            );
+                          })}
+                          <td
+                            className={`px-2 py-2 text-right font-mono font-black whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20 border-l border-outline-variant/40 ${
+                              ending < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-emerald-700 dark:text-emerald-400'
+                            }`}
+                          >
+                            {fmt(ending)}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredLines.length > 0 && (
+                  <tfoot className="bg-[#064e3b] text-white font-mono font-black text-[10.5px] border-t-2 border-emerald-800">
+                    <tr>
+                      <td className="px-2.5 py-2.5 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                        Total: Inventories
+                      </td>
+                      {totalsByMonth.cur.map((val, idx) => (
+                        <td key={idx} className="px-1.5 py-2.5 text-right whitespace-nowrap">
+                          {val === 0 ? '—' : fmt(val)}
+                        </td>
+                      ))}
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-emerald-200">
+                        {fmt(totalEnding)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            ) : selectedMonthItem === null ? (
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  {/* Merged Month Header Row (Level 2: All Merchandise in Selected Month) */}
+                  <tr className="bg-[#064e3b] text-white border-b border-emerald-800">
+                    <th colSpan={6} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectMonth(null)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer"
+                        >
+                          <ArrowLeft className="w-3.5 h-3.5" />
+                          <span>All Months</span>
+                        </button>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={selectedMonth <= 0}
+                            onClick={() => handleSelectMonth(selectedMonth - 1)}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+                            title="Previous month"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <span className="font-headline text-sm font-black uppercase tracking-wider px-2">
+                            {MONTHS_FULL[selectedMonth]} {year} — All Merchandise
+                          </span>
+                          <button
+                            type="button"
+                            disabled={selectedMonth >= 11}
+                            onClick={() => handleSelectMonth(selectedMonth + 1)}
+                            className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 cursor-pointer"
+                            title="Next month"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </div>
+                        <span className="text-[11px] font-mono text-emerald-200">
+                          Click any merchandise row to inspect its {MONTHS_SHORT[selectedMonth]} ledger
+                        </span>
+                      </div>
+                    </th>
+                  </tr>
+                  <tr className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                    <th className="p-3 min-w-[240px] border-r border-outline-variant/40">Merchandise Inventory</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Qty</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Costs (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Purchases / Selling (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">{MONTHS_SHORT[selectedMonth]} Balance (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300">
+                      Records
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {monthDetailRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="p-8 text-center text-neutral-500 italic">
+                        No merchandise inventory accounts found.
+                      </td>
+                    </tr>
+                  ) : (
+                    monthDetailRows.map((row) => (
+                      <tr
+                        key={row.line.title}
+                        onClick={() => handleSelectMonthItem(row.line)}
+                        className="hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer"
+                        title={`Click to view ${row.line.title} breakdown for ${MONTHS_FULL[selectedMonth]} ${year}`}
+                      >
+                        <td className="p-3 border-r border-outline-variant/40 font-bold text-on-surface dark:text-white">
+                          {row.line.title}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-700 dark:text-neutral-300">
+                          {row.soldQty === 0 ? '—' : row.soldQty}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
+                          {row.totalItemCost === 0 ? '—' : fmt(row.totalItemCost)}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400 font-semibold">
+                          {row.totalSelling === 0 ? '—' : fmt(row.totalSelling)}
+                        </td>
+                        <td className="p-3 text-right font-mono font-bold whitespace-nowrap border-r border-outline-variant/40">
+                          {row.endCost === 0 ? '—' : fmt(row.endCost)}
+                        </td>
+                        <td className="p-3 text-right whitespace-nowrap bg-emerald-50/30 dark:bg-emerald-950/15">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                            {row.recordCount} {row.recordCount === 1 ? 'entry' : 'entries'} →
+                          </span>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {monthDetailRows.length > 0 && (
+                  <tfoot className="bg-[#064e3b] text-white font-mono font-black text-xs border-t-2 border-emerald-800">
+                    <tr>
+                      <td className="p-3 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                        Total ({MONTHS_FULL[selectedMonth]} {year})
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {monthDetailRows.reduce((s, r) => s + r.soldQty, 0)}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(monthDetailRows.reduce((s, r) => s + r.totalItemCost, 0))}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(monthDetailRows.reduce((s, r) => s + r.totalSelling, 0))}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(monthDetailRows.reduce((s, r) => s + r.endCost, 0))}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap text-emerald-200">
+                        {monthDetailRows.reduce((s, r) => s + r.recordCount, 0)} entries
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            ) : (
+              <table className="w-full text-xs text-left border-collapse">
+                <thead>
+                  {/* Level 3: Individual Merchandise Breakdown for Selected Month */}
+                  <tr className="bg-[#064e3b] text-white border-b border-emerald-800">
+                    <th colSpan={7} className="px-4 py-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleSelectMonthItem(null)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold transition-colors cursor-pointer"
+                          >
+                            <ArrowLeft className="w-3.5 h-3.5" />
+                            <span>Back to {MONTHS_SHORT[selectedMonth]}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSelectMonth(null)}
+                            className="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                          >
+                            All Months
+                          </button>
+                        </div>
+                        <div className="text-center">
+                          <span className="font-headline text-sm font-black uppercase tracking-wider block">
+                            {selectedMonthItem.title}
+                          </span>
+                          <span className="text-[11px] font-mono text-emerald-200">
+                            {MONTHS_FULL[selectedMonth]} {year} — Individual Records (Collections & Stock)
+                          </span>
+                        </div>
+                        <div className="text-right text-[11px] font-mono text-emerald-200">
+                          Beg: {fmt(selectedItemLedger?.begCost || 0)} • End: {fmt(selectedItemLedger?.endCost || 0)}
+                        </div>
+                      </div>
+                    </th>
+                  </tr>
+                  <tr className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                    <th className="p-3 whitespace-nowrap border-r border-outline-variant/40">Date</th>
+                    <th className="p-3 min-w-[220px] border-r border-outline-variant/40">Ref / Particulars</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Qty</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Unit Cost (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Total Cost (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Purchases / Selling (₱)</th>
+                    <th className="p-3 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300">
+                      Difference (₱)
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {(selectedItemLedger?.rows || []).length === 0 ? (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-neutral-500 italic">
+                        No collection sales or stock entries recorded for {selectedMonthItem.title} in {MONTHS_FULL[selectedMonth]} {year}.
+                      </td>
+                    </tr>
+                  ) : (
+                    (selectedItemLedger?.rows || []).map((r, idx) => (
+                      <tr key={idx} className="hover:bg-neutral/5 transition-colors">
+                        <td className="p-3 font-mono text-[11px] whitespace-nowrap border-r border-outline-variant/40">
+                          {r.date}
+                        </td>
+                        <td className="p-3 border-r border-outline-variant/40">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-neutral/10 mr-2">
+                            {r.ref}
+                          </span>
+                          <span className="text-neutral-700 dark:text-neutral-200 font-medium">{r.particulars}</span>
+                        </td>
+                        <td className="p-3 text-right font-mono font-bold whitespace-nowrap border-r border-outline-variant/40">
+                          {r.qty !== null ? r.qty : '—'}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
+                          {r.unitCost === 0 ? '—' : fmt(r.unitCost)}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 font-semibold">
+                          {r.totalCost === 0 ? '—' : fmt(r.totalCost)}
+                        </td>
+                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400 font-semibold">
+                          <div>{r.totalSelling === 0 ? '—' : fmt(r.totalSelling)}</div>
+                          {r.unitSelling > 0 && (
+                            <div className="text-[10px] text-neutral-400">@ {fmt(r.unitSelling)}</div>
+                          )}
+                        </td>
+                        <td
+                          className={`p-3 text-right font-mono font-black whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20 ${
+                            r.diff > 0
+                              ? 'text-emerald-700 dark:text-emerald-400'
+                              : r.diff < 0
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-neutral-400'
+                          }`}
+                        >
+                          {r.diff === 0 ? '—' : `${r.diff > 0 ? '+' : ''}${fmt(r.diff)}`}
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                {selectedItemLedger && (selectedItemLedger.rows || []).length > 0 && (
+                  <tfoot className="bg-[#064e3b] text-white font-mono font-black text-xs border-t-2 border-emerald-800">
+                    <tr>
+                      <td colSpan={2} className="p-3 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                        Month Total ({MONTHS_FULL[selectedMonth]} {year})
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {selectedItemLedger.totalQty || '—'}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">—</td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(selectedItemLedger.totalCost)}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(selectedItemLedger.totalSelling)}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap text-emerald-200">
+                        {selectedItemLedger.totalDiff > 0 ? '+' : ''}
+                        {fmt(selectedItemLedger.totalDiff)}
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Drilldown Modal for Item Transactions */}
+      {selectedLine && typeof document !== 'undefined' && createPortal(
+        <div
+          onClick={() => setSelectedLine(null)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-modal-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-surface-container-high border border-outline-variant/80 rounded-3xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl overflow-hidden animate-modal-pop"
+          >
+            <div className="px-6 py-4 border-b border-outline-variant/60 bg-neutral-50 dark:bg-surface-container flex items-center justify-between gap-4">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
+                  Merchandise Inventory Breakdown ({selectedMonth !== null && !modalAllMonths ? `${MONTHS_FULL[selectedMonth]} ${year}` : year})
+                </span>
+                <h3 className="text-base font-black text-on-surface dark:text-white">{selectedLine.title}</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {selectedMonth !== null && (
+                  <button
+                    type="button"
+                    onClick={() => setModalAllMonths((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl border border-outline-variant/60 text-xs font-bold text-neutral-700 dark:text-neutral-200 hover:bg-neutral/5 cursor-pointer"
+                  >
+                    {modalAllMonths ? `Only ${MONTHS_SHORT[selectedMonth]}` : 'Show Full Year'}
+                  </button>
+                )}
+                <Link
+                  href={`/dashboard/reports?tab=financial_statement&year=${year}`}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Balance Sheet</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => setSelectedLine(null)}
+                  className="p-2 rounded-full hover:bg-neutral/10 text-neutral-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+            <div className="p-5 overflow-y-auto flex-1">
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                  <tr>
+                    <th className="p-2.5">Date</th>
+                    <th className="p-2.5">Payee / Source</th>
+                    <th className="p-2.5">Particulars</th>
+                    <th className="p-2.5">Ref #</th>
+                    <th className="p-2.5 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {(() => {
+                    const modalTxs = (selectedLine.transactions || []).filter((tx) => {
+                      if (selectedMonth === null || modalAllMonths) return true;
+                      const txM = tx.month || (tx.date && tx.date !== 'N/A' ? Number(tx.date.slice(5, 7)) : null);
+                      return txM === selectedMonth + 1;
+                    });
+                    if (modalTxs.length === 0) {
+                      return (
+                        <tr>
+                          <td colSpan={5} className="p-6 text-center text-neutral-500 italic">
+                            No individual records in this month.
+                          </td>
+                        </tr>
+                      );
+                    }
+                    return modalTxs.map((tx, idx) => (
+                      <tr key={idx} className="hover:bg-neutral/5">
+                        <td className="p-2.5 font-mono whitespace-nowrap">{tx.date}</td>
+                        <td className="p-2.5 font-semibold">{tx.payee || '—'}</td>
+                        <td className="p-2.5 text-neutral-500">{tx.particulars || '—'}</td>
+                        <td className="p-2.5 font-mono text-[11px]">{tx.voucher_no || tx.or_no || '—'}</td>
+                        <td className="p-2.5 text-right font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                          {fmt(tx.amount)}
+                        </td>
+                      </tr>
+                    ));
+                  })()}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+    </div>
+  );
+}

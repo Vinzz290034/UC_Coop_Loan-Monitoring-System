@@ -12,6 +12,7 @@ import CollectionReceiptPrint from '@/components/collection/CollectionReceiptPri
 import BillingSheetModal from '@/components/collection/BillingSheetModal';
 import BillingTab from '@/components/collection/BillingTab';
 import SalesRegistryTab from '@/components/collection/SalesRegistryTab';
+import InventorySummaryTab from '@/components/collection/InventorySummaryTab';
 import { SalesRegistryItemCombobox } from '@/components/collection/SalesRegistryItemCombobox';
 import { ServiceSuggestionCombobox } from '@/components/collection/ServiceSuggestionCombobox';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -74,6 +75,7 @@ const COLLECTION_TABS: TabConfig[] = [
   { id: 'credit', label: 'Credit', description: 'Daily member loan amortizations, credit repayments, share capital & deposits' },
   { id: 'sales_services', label: 'Sales & Services', description: 'Itemized merchandise sales, uniforms, store inventory, photocopying, and printing services' },
   { id: 'sales_registry', label: 'Sales Registry', description: 'Master catalog of store merchandise, uniform sizes, services, official cost and selling prices' },
+  { id: 'inventory_summary', label: 'Inventory Summary', description: 'Monthly merchandise inventory cost summary linked to the Balance Sheet Inventories tab' },
   { id: 'billing', label: 'Billing', description: 'University of Cebu total billing receipts' },
 ];
 
@@ -3369,7 +3371,7 @@ function CollectionPageContent() {
       )}
 
       {/* 3 KPI Overview Cards (Rendered above tabs for sales registry) */}
-      {activeTab === 'billing' ? null : activeTab === 'sales_registry' ? (
+      {(activeTab === 'billing' || activeTab === 'inventory_summary') ? null : activeTab === 'sales_registry' ? (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4 items-stretch">
           {/* Card 1: Total Catalog Items */}
           <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
@@ -3615,6 +3617,11 @@ function CollectionPageContent() {
           isAdmin={isAdmin}
           hideHeaderStats={true}
           onCatalogLoaded={items => setSalesCatalogItems(items)}
+        />
+      ) : activeTab === 'inventory_summary' ? (
+        <InventorySummaryTab
+          collections={collections}
+          parseDate={parseCollectionDate}
         />
       ) : (
       <div className="space-y-4">

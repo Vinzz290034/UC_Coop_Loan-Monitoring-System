@@ -1,4 +1,4 @@
-export type CollectionTab = 'all' | 'credit' | 'sales_services' | 'sales_registry' | 'billing';
+export type CollectionTab = 'all' | 'credit' | 'sales_services' | 'sales_registry' | 'inventory_summary' | 'billing';
 
 export interface TabConfig {
   id: CollectionTab;

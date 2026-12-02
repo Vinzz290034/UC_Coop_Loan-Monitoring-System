@@ -3796,11 +3796,19 @@ export const getFinancialStatementReport = async (req, res, next) => {
           }
 
           if (extraTitle && !BUILTIN_INVENTORY_KEYS.has(extraTitle.toLowerCase())) {
-            getExtraInvStore(extraTitle).transactions.push({
+            const extraSt = getExtraInvStore(extraTitle);
+            extraSt.transactions.push({
               ...tx,
               amount: detAmt,
               particulars: det?.remarks || detAcc
             });
+            const mIdx = d.getMonth();
+            if (mIdx >= 0 && mIdx <= 10) {
+              for (let cm = mIdx; cm < 12; cm++) {
+                extraSt.current[cm] = Math.round(((extraSt.current[cm] || 0) + detAmt) * 100) / 100;
+                stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - detAmt) * 100) / 100;
+              }
+            }
           }
         });
       }
@@ -4054,7 +4062,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
                   .map(st =>
                     line(
                       st.title,
-                      'Additional merchandise inventory purchases (net value included in Inventory Purchases less Cost of Sales below).',
+                      'Current-year merchandise inventory purchases (allocated from Inventory Purchases less Cost of Sales).',
                       st,
                       true
                     )
@@ -4214,9 +4222,10 @@ export const getFinancialStatementReport = async (req, res, next) => {
       ]
     };
 
+    const extraInvTotal = Array.from(extraInvStores.values()).reduce((sum, st) => sum + (st.current[11] || 0), 0);
     const totalAssets = Object.keys(BASELINE)
       .filter(k => ['cash_in_vault', 'cib_bdo', 'cib_metrobank', 'victo', 'climbs_federation', 'other_funds', 'nafe', 'rf_stl', 'rf_haw', 'rf_operation', 'rf_rice', 'petty_cash', 'petty_cash_loan', 'reg_loans', 'cash_express', 'special_loans', 'emergency_loans', 'calamity_loans', 'unearned_interest', 'ar_insurance', 'ar_uc', 'rec_members', 'inv_type_c', 'inv_rice', 'inv_pe', 'inv_ppe', 'inv_accessories', 'inv_soap', 'inv_type_ab', 'inv_rotc', 'inv_gala', 'inv_hardbound', 'inv_plotting', 'inv_bsname', 'inv_net_movement', 'unused_supplies', 'prepaid_expenses', 'office_equipment', 'depr_office_equipment', 'furnitures_fixtures', 'depr_furnitures_fixtures', 'deposit_container'].includes(k))
-      .reduce((sum, k) => sum + (stores[k]?.current[11] || 0), 0);
+      .reduce((sum, k) => sum + (stores[k]?.current[11] || 0), 0) + extraInvTotal;
 
     const totalLiabilities = Object.keys(BASELINE)
       .filter(k => ['ap_trade', 'ap_others', 'loans_payable', 'accrued_expenses', 'due_cetf_apex', 'clpp_premium', 'insurance_payable', 'locker_deposit_payable', 'other_payables', 'dividend_payable', 'other_noncurrent_liabs'].includes(k))
