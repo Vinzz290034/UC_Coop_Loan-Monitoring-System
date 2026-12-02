@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { SkeletonTable, SkeletonCard } from '@/components/ui/Skeleton';
 import LoanAmortizationCalculator from '@/components/loans/LoanAmortizationCalculator';
 import SearchInput from '@/components/SearchInput';
+import AnimatedSelect from '@/components/ui/AnimatedSelect';
 import * as XLSX from 'xlsx';
 import {
   Banknote,
@@ -77,6 +78,7 @@ interface LoanProduct {
   interest_rate: string;
   term_months: number;
   amortization_type: 'flat_rate' | 'diminishing_balance';
+  category?: string;
   min_amount: string;
   max_amount: string;
   is_active: boolean;
@@ -382,7 +384,10 @@ const LOAN_CATEGORIES = {
   SPECIAL: 'Special Loan',
 };
 
-const getProductCategory = (name: string) => {
+const getProductCategory = (name: string, explicitCategory?: string) => {
+  if (explicitCategory && Object.values(LOAN_CATEGORIES).includes(explicitCategory)) {
+    return explicitCategory;
+  }
   if (!name) return LOAN_CATEGORIES.REGULAR;
   const lowercaseName = name.toLowerCase();
   // Calamity Loan, Mortuary, and Columbary Loans are strictly Special Loans
@@ -1460,6 +1465,7 @@ function LoansPageContent() {
   const [prodInterestRate, setProdInterestRate] = useState('');
   const [prodTermMonths, setProdTermMonths] = useState('');
   const [prodAmortType, setProdAmortType] = useState<'flat_rate' | 'diminishing_balance'>('diminishing_balance');
+  const [prodCategory, setProdCategory] = useState<string>(LOAN_CATEGORIES.REGULAR);
   const [prodMinAmount, setProdMinAmount] = useState('');
   const [prodMaxAmount, setProdMaxAmount] = useState('');
   const [productSubmitting, setProductSubmitting] = useState(false);
@@ -1785,7 +1791,7 @@ function LoansPageContent() {
     setMemberDropdownSearch('');
     if (newMemId) {
       if (!selectedProduct) {
-        const catProducts = products.filter(p => getProductCategory(p.name) === selectedLoanCategory);
+        const catProducts = products.filter(p => getProductCategory(p.name, p.category) === selectedLoanCategory);
         if (catProducts.length > 0) {
           setSelectedProduct(catProducts[0]);
           const defAmt = isAdminOrManager ? (parseFloat(catProducts[0].min_amount) || 5000) : parseFloat(catProducts[0].min_amount);
@@ -3134,6 +3140,7 @@ function LoansPageContent() {
         interest_rate: parseFloat(prodInterestRate),
         term_months: parseInt(prodTermMonths, 10),
         amortization_type: prodAmortType,
+        category: prodCategory,
         min_amount: prodMinAmount ? parseFloat(prodMinAmount) : undefined,
         max_amount: parseFloat(prodMaxAmount)
       });
@@ -3142,6 +3149,7 @@ function LoansPageContent() {
       setProdInterestRate('');
       setProdTermMonths('');
       setProdAmortType('diminishing_balance');
+      setProdCategory(LOAN_CATEGORIES.REGULAR);
       setProdMinAmount('');
       setProdMaxAmount('');
       setIsProductModalOpen(false);
@@ -5622,15 +5630,30 @@ function LoansPageContent() {
               </div>
 
               <div className="space-y-1.5">
+                <label className="font-label text-neutral-600 dark:text-neutral-400 px-1">Loan Category *</label>
+                <AnimatedSelect
+                  value={prodCategory}
+                  onChange={(val) => setProdCategory(val)}
+                  className="w-full py-2.5"
+                  options={[
+                    { value: LOAN_CATEGORIES.REGULAR, label: 'Regular Loan' },
+                    { value: LOAN_CATEGORIES.STL, label: 'Short Term Loan or STL' },
+                    { value: LOAN_CATEGORIES.SPECIAL, label: 'Special Loan' },
+                  ]}
+                />
+              </div>
+
+              <div className="space-y-1.5">
                 <label className="font-label text-neutral-600 dark:text-neutral-400 px-1">Amortization Computation Method *</label>
-                <select
+                <AnimatedSelect
                   value={prodAmortType}
-                  onChange={(e: any) => setProdAmortType(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-white dark:bg-surface border border-outline-variant rounded-xl focus:ring-1 focus:ring-primary focus:border-primary outline-none text-on-surface dark:text-white"
-                >
-                  <option value="flat_rate">Flat Amortization (Monthly Flat Rate)</option>
-                  <option value="diminishing_balance">Diminishing Balance (Reducing Capital Interest)</option>
-                </select>
+                  onChange={(val) => setProdAmortType(val as 'flat_rate' | 'diminishing_balance')}
+                  className="w-full py-2.5"
+                  options={[
+                    { value: 'flat_rate', label: 'Flat Amortization (Monthly Flat Rate)' },
+                    { value: 'diminishing_balance', label: 'Diminishing Balance (Reducing Capital Interest)' },
+                  ]}
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-4">
@@ -5891,7 +5914,7 @@ function LoansPageContent() {
                                   type="button"
                                   onClick={() => {
                                     setSelectedLoanCategory(label);
-                                    let filtered = products.filter(p => getProductCategory(p.name) === label);
+                                    let filtered = products.filter(p => getProductCategory(p.name, p.category) === label);
                                     if (label === LOAN_CATEGORIES.SPECIAL) {
                                       if (!isCalamityDeclared) {
                                         filtered = filtered.filter(p => !p.name.toLowerCase().includes('calamity'));
@@ -5998,7 +6021,7 @@ function LoansPageContent() {
 
                         {/* Available products under the category */}
                         {(() => {
-                          let categoryProducts = products.filter(p => getProductCategory(p.name) === selectedLoanCategory);
+                          let categoryProducts = products.filter(p => getProductCategory(p.name, p.category) === selectedLoanCategory);
 
                           // If State of Calamity is declared, guarantee Calamity Loan product exists under Special Loan category
                           if (selectedLoanCategory === LOAN_CATEGORIES.SPECIAL && isCalamityDeclared && !categoryProducts.some(p => p.name.toLowerCase().includes('calamity'))) {
@@ -6074,7 +6097,7 @@ function LoansPageContent() {
                                           setSelectedProduct(p);
                                           const defAmount = isAdminOrManager ? (parseFloat(p.min_amount) || 5000) : parseFloat(p.min_amount);
                                           setApplyAmount(defAmount);
-                                          const defTerm = p.term_months >= 2 && getProductCategory(p.name) === LOAN_CATEGORIES.STL ? 2 : p.term_months;
+                                          const defTerm = p.term_months >= 2 && getProductCategory(p.name, p.category) === LOAN_CATEGORIES.STL ? 2 : p.term_months;
                                           setApplyTermMonths(defTerm);
                                           const defRate = p.interest_rate ? (parseFloat(p.interest_rate) * 100).toString() : '2';
                                           setApplyInterestRate(defRate);
@@ -6182,7 +6205,7 @@ function LoansPageContent() {
                             disabled={!applyMemberId || !selectedProduct || (!isAdminOrManager && (isRegularLocked || isStlLocked))}
                             onClick={() => {
                               if (selectedProduct) {
-                                const defTerm = selectedProduct.term_months >= 2 && getProductCategory(selectedProduct.name) === LOAN_CATEGORIES.STL ? 2 : selectedProduct.term_months;
+                                const defTerm = selectedProduct.term_months >= 2 && getProductCategory(selectedProduct.name, selectedProduct.category) === LOAN_CATEGORIES.STL ? 2 : selectedProduct.term_months;
                                 setApplyTermMonths(defTerm);
                                 const activePrincipal = parseFloat(selectedMemberSummary?.loans?.active_principal || selectedMemberSummary?.loans?.outstanding_balance || 0);
                                 const shareCap = selectedMemberSummary?.balances?.share_capital || 0;

@@ -192,13 +192,23 @@ export const syncLoanCheckVoucher = async (clientOrPool, loanId) => {
 };
 
 // @desc    Create a new loan product
+let loanProductCategoryEnsured = false;
+async function ensureLoanProductCategoryColumn() {
+  if (loanProductCategoryEnsured) return;
+  await query('ALTER TABLE loan_products ADD COLUMN IF NOT EXISTS category VARCHAR(80);');
+  loanProductCategoryEnsured = true;
+}
+
+// @desc    Create a new loan product
 // @route   POST /api/loans/products
 // @access  Protected (Admin, Manager)
 export const createLoanProduct = async (req, res, next) => {
   try {
-    const { name, interest_rate, term_months, amortization_type, min_amount, max_amount } = req.body;
+    await ensureLoanProductCategoryColumn();
+    const { name, interest_rate, term_months, amortization_type, category, min_amount, max_amount } = req.body;
 
-    if (!name || !interest_rate || !term_months || !amortization_type || !max_amount) {
+    const hasInterest = interest_rate !== undefined && interest_rate !== null && interest_rate !== '';
+    if (!name || !hasInterest || !term_months || !amortization_type || !max_amount) {
       return res.status(400).json({
         success: false,
         error: { message: 'Missing required loan product attributes.' }
@@ -214,8 +224,8 @@ export const createLoanProduct = async (req, res, next) => {
     }
 
     const insertProduct = `
-      INSERT INTO loan_products (name, interest_rate, term_months, amortization_type, min_amount, max_amount, is_active)
-      VALUES ($1, $2, $3, $4, $5, $6, true)
+      INSERT INTO loan_products (name, interest_rate, term_months, amortization_type, category, min_amount, max_amount, is_active)
+      VALUES ($1, $2, $3, $4, $5, $6, $7, true)
       RETURNING *
     `;
     const result = await query(insertProduct, [
@@ -223,6 +233,7 @@ export const createLoanProduct = async (req, res, next) => {
       interest_rate,
       term_months,
       amortization_type,
+      category || 'Regular Loan',
       min_amount || 0.00,
       max_amount
     ]);
@@ -241,6 +252,7 @@ export const createLoanProduct = async (req, res, next) => {
 // @access  Protected
 export const getLoanProducts = async (req, res, next) => {
   try {
+    await ensureLoanProductCategoryColumn();
     const result = await query('SELECT * FROM loan_products ORDER BY is_active DESC, name ASC');
     res.status(200).json({
       success: true,
