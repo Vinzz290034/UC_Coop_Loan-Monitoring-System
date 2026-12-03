@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import api from '@/lib/api';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
@@ -62,7 +62,15 @@ const MONTHS = [
   { value: '12', label: 'Through Dec' },
 ];
 
-export default function GeneralJournalTab({ initialYear = 2026 }: { initialYear?: number }) {
+export default function GeneralJournalTab({
+  initialYear = 2026,
+  refreshTrigger = 0,
+  jevCreateSignal = 0,
+}: {
+  initialYear?: number;
+  refreshTrigger?: number;
+  jevCreateSignal?: number;
+}) {
   const todayStr = useMemo(() => {
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
@@ -138,6 +146,22 @@ export default function GeneralJournalTab({ initialYear = 2026 }: { initialYear?
   }, [year, month]);
 
   useEffect(() => {
+    if (refreshTrigger > 0) {
+      loadJournal();
+    }
+  }, [refreshTrigger, loadJournal]);
+
+  const prevJevSignalRef = useRef(0);
+  useEffect(() => {
+    if (jevCreateSignal > prevJevSignalRef.current) {
+      prevJevSignalRef.current = jevCreateSignal;
+      setJevError(null);
+      if (viewMode === 'daily' && selectedDate) setJevDate(selectedDate);
+      setIsJevModalOpen(true);
+    }
+  }, [jevCreateSignal, viewMode, selectedDate]);
+
+  useEffect(() => {
     loadJournal();
   }, [loadJournal]);
 
@@ -151,9 +175,8 @@ export default function GeneralJournalTab({ initialYear = 2026 }: { initialYear?
   const shiftSelectedDate = (deltaDays: number) => {
     const [y, m, d] = selectedDate.split('-').map(Number);
     const dt = new Date(y, (m || 1) - 1, (d || 1) + deltaDays);
-    setSelectedDate(
-      `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`
-    );
+    const nextStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+    setSelectedDate(nextStr > todayStr ? todayStr : nextStr);
   };
 
   const formattedAsOfDate = useMemo(() => {
@@ -539,16 +562,19 @@ export default function GeneralJournalTab({ initialYear = 2026 }: { initialYear?
               </button>
               <input
                 type="date"
+                max={todayStr}
                 value={selectedDate}
                 onChange={(e) => {
-                  if (e.target.value) setSelectedDate(e.target.value);
+                  const val = e.target.value;
+                  if (val) setSelectedDate(val > todayStr ? todayStr : val);
                 }}
                 className="px-3 py-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
               />
               <button
                 type="button"
+                disabled={selectedDate >= todayStr}
                 onClick={() => shiftSelectedDate(1)}
-                className="p-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container hover:bg-neutral/5 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                className="p-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container hover:bg-neutral/5 text-neutral-600 dark:text-neutral-300 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 title="Next day"
               >
                 <ChevronRight className="w-3.5 h-3.5" />
@@ -661,19 +687,6 @@ export default function GeneralJournalTab({ initialYear = 2026 }: { initialYear?
           >
             <Download className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
             <span>Export Excel</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              setJevError(null);
-              if (viewMode === 'daily' && selectedDate) setJevDate(selectedDate);
-              setIsJevModalOpen(true);
-            }}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>New Adjusting Entry (JEV)</span>
           </button>
         </div>
       </div>

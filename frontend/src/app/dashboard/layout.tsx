@@ -115,6 +115,12 @@ function DashboardLayoutContent({
       allowed: isAdminOrStaff,
     },
     {
+      name: 'General Ledger',
+      path: '/dashboard/bank-recon',
+      icon: BookText,
+      allowed: isAdminOrStaff,
+    },
+    {
       name: 'Membership',
       path: '/dashboard/members',
       icon: Users,
@@ -125,13 +131,6 @@ function DashboardLayoutContent({
       path: '/dashboard/loans',
       icon: Banknote,
       allowed: true,
-    },
-    {
-      name: 'Disbursement',
-      path: '/dashboard/disbursement',
-      icon: ReceiptText,
-      // Members no longer see Disbursement — admin/staff only
-      allowed: isAdminOrStaff,
     },
     {
       name: 'Collection',
@@ -163,12 +162,6 @@ function DashboardLayoutContent({
       path: '/dashboard/reports',
       icon: BarChart3,
       allowed: user.role === 'admin',
-    },
-    {
-      name: 'General Ledger',
-      path: '/dashboard/bank-recon',
-      icon: BookText,
-      allowed: isAdminOrStaff,
     },
     {
       name: 'Support Desk',
