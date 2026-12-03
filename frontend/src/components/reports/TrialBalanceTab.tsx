@@ -337,8 +337,18 @@ export default function TrialBalanceTab({
                       <>
                         <td className="p-2.5 text-right font-mono text-neutral-500">{fmt(r.debit_total)}</td>
                         <td className="p-2.5 text-right font-mono text-neutral-500">{fmt(r.credit_total)}</td>
-                        <td className="p-2.5 text-right font-mono font-bold text-on-surface dark:text-white">
-                          {tAcc ? fmt(tAcc.ending_balance) : fmt(r.trial_debit > 0 ? r.trial_debit : r.trial_credit)}
+                        <td className="p-2.5 text-right font-mono font-bold text-on-surface dark:text-white whitespace-nowrap">
+                          {(() => {
+                            const dr = Number(r.debit_total) || 0;
+                            const cr = Number(r.credit_total) || 0;
+                            const diff = Math.round((dr - cr) * 100) / 100;
+                            if (Math.abs(diff) < 0.005) return fmt(0);
+                            return diff > 0 ? (
+                              <span>{fmt(diff)} <span className="text-[10px] font-sans font-bold text-emerald-600 dark:text-emerald-400">Dr</span></span>
+                            ) : (
+                              <span>{fmt(Math.abs(diff))} <span className="text-[10px] font-sans font-bold text-sky-600 dark:text-sky-400">Cr</span></span>
+                            );
+                          })()}
                         </td>
                       </>
                     ) : (
@@ -441,7 +451,13 @@ export default function TrialBalanceTab({
                 <div className="text-right">
                   <div className="text-[10px] font-bold uppercase text-neutral-500">Ending Balance</div>
                   <div className="text-lg font-black font-mono text-emerald-700 dark:text-emerald-400">
-                    {fmt(selectedTAccount.ending_balance)}
+                    {(() => {
+                      const dr = Number(selectedTAccount.debit_total) || 0;
+                      const cr = Number(selectedTAccount.credit_total) || 0;
+                      const diff = Math.round((dr - cr) * 100) / 100;
+                      if (Math.abs(diff) < 0.005) return fmt(0);
+                      return diff > 0 ? `${fmt(diff)} Dr` : `${fmt(Math.abs(diff))} Cr`;
+                    })()}
                   </div>
                 </div>
                 <button

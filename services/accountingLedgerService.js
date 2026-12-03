@@ -713,7 +713,11 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
   const TYPE_ORDER = { Asset: 1, Liabilities: 2, Equity: 3, Revenue: 4, Expense: 5 };
   const accounts = Array.from(accountMap.values())
     .map((acc) => {
-      const net = acc.normal === 'debit'
+      const effectiveNormal = /accum\.?\s*depr\.?|unearned/i.test(acc.account_name)
+        ? 'credit'
+        : acc.normal;
+      acc.normal = effectiveNormal;
+      const net = effectiveNormal === 'debit'
         ? round2(acc.debit_total - acc.credit_total)
         : round2(acc.credit_total - acc.debit_total);
       acc.ending_balance = net;
