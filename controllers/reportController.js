@@ -6234,7 +6234,8 @@ export const getGeneralJournalReport = async (req, res, next) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
     const month = req.query.month ? Number(req.query.month) : null;
-    const ledger = await buildAccountingLedger({ year, month });
+    const exactMonth = req.query.exact_month === '1' || req.query.exact_month === 'true';
+    const ledger = await buildAccountingLedger({ year, month, exactMonth });
     return res.status(200).json({
       success: true,
       year: ledger.year,
@@ -6254,7 +6255,8 @@ export const getTAccountsReport = async (req, res, next) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
     const month = req.query.month ? Number(req.query.month) : null;
-    const ledger = await buildAccountingLedger({ year, month });
+    const exactMonth = req.query.exact_month === '1' || req.query.exact_month === 'true';
+    const ledger = await buildAccountingLedger({ year, month, exactMonth });
     return res.status(200).json({
       success: true,
       year: ledger.year,
@@ -6274,7 +6276,8 @@ export const getTrialBalanceReport = async (req, res, next) => {
   try {
     const year = Number(req.query.year) || new Date().getFullYear();
     const month = req.query.month ? Number(req.query.month) : null;
-    const ledger = await buildAccountingLedger({ year, month });
+    const exactMonth = req.query.exact_month === '1' || req.query.exact_month === 'true';
+    const ledger = await buildAccountingLedger({ year, month, exactMonth });
     return res.status(200).json({
       success: true,
       year: ledger.year,

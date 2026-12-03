@@ -488,6 +488,7 @@ function CollectionPageContent() {
     if (fromReport === 'general_ledger') {
       p.set('tab', 'general_ledger');
       if (returnYear) p.set('year', returnYear);
+      if (returnMonth) p.set('month', returnMonth);
       if (returnAccount) p.set('tAccount', returnAccount);
       router.push(`/dashboard/bank-recon?${p.toString()}`);
       return;

@@ -56,6 +56,7 @@ function GeneralJournalPageContent() {
   }
 
   const yearParam = searchParams?.get('year');
+  const monthParam = searchParams?.get('month');
   const initialYear = yearParam && !isNaN(Number(yearParam)) ? Number(yearParam) : 2026;
 
   return (
@@ -71,6 +72,7 @@ function GeneralJournalPageContent() {
                   const p = new URLSearchParams();
                   p.set('tab', 'general_ledger');
                   if (yearParam) p.set('year', yearParam);
+                  if (monthParam) p.set('month', monthParam);
                   if (returnAccountParam) p.set('tAccount', returnAccountParam);
                   router.push(`/dashboard/bank-recon?${p.toString()}`);
                 }}

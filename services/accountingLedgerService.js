@@ -172,7 +172,7 @@ const resolveCollectionCashAccount = (col) => {
  * Build balanced General Journal entries, T-Accounts (General Ledger), and Trial Balance
  * for the requested year (and optional month 1..12).
  */
-export async function buildAccountingLedger({ year, month = null } = {}) {
+export async function buildAccountingLedger({ year, month = null, exactMonth = false } = {}) {
   await ensureManualJournalTables();
   const targetYear = Number(year) || new Date().getFullYear();
   const targetMonth = month ? Number(month) : null;
@@ -324,7 +324,11 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     if (y !== targetYear) return false;
     if (targetMonth) {
       const m = Number(dateStr.slice(5, 7));
-      if (m > targetMonth) return false; // YTD up to targetMonth
+      if (exactMonth) {
+        if (m !== targetMonth) return false; // Exact month only
+      } else {
+        if (m > targetMonth) return false; // YTD up to targetMonth
+      }
     }
     return true;
   };
@@ -627,55 +631,57 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     [targetYear]
   );
 
-  if (importedOpeningRes.rows.length > 0) {
-    for (const row of importedOpeningRes.rows) {
-      const val = round2(row.opening_balance);
-      if (val === 0) continue;
-      const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
-      const normalizedOpeningName = normalizeGlAccountTitle(row.account_name);
-      const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
-      acc.opening_balance = round2(acc.opening_balance + val);
-      const desc = row.source_label || 'Imported Opening Balance';
-      if (normal === 'debit') {
-        if (val >= 0) {
-          acc.debit_total = round2(acc.debit_total + val);
-          acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
+  if (!(exactMonth && targetMonth)) {
+    if (importedOpeningRes.rows.length > 0) {
+      for (const row of importedOpeningRes.rows) {
+        const val = round2(row.opening_balance);
+        if (val === 0) continue;
+        const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
+        const normalizedOpeningName = normalizeGlAccountTitle(row.account_name);
+        const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
+        acc.opening_balance = round2(acc.opening_balance + val);
+        const desc = row.source_label || 'Imported Opening Balance';
+        if (normal === 'debit') {
+          if (val >= 0) {
+            acc.debit_total = round2(acc.debit_total + val);
+            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
+          } else {
+            acc.credit_total = round2(acc.credit_total + Math.abs(val));
+            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
+          }
         } else {
-          acc.credit_total = round2(acc.credit_total + Math.abs(val));
-          acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
-        }
-      } else {
-        if (val >= 0) {
-          acc.credit_total = round2(acc.credit_total + val);
-          acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
-        } else {
-          acc.debit_total = round2(acc.debit_total + Math.abs(val));
-          acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
+          if (val >= 0) {
+            acc.credit_total = round2(acc.credit_total + val);
+            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
+          } else {
+            acc.debit_total = round2(acc.debit_total + Math.abs(val));
+            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
+          }
         }
       }
-    }
-  } else if (targetYear === 2026 || targetYear === 2025) {
-    const field = targetYear === 2026 ? 'cur' : 'prev';
-    for (const cfg of Object.values(OPENING_BASELINE)) {
-      const val = round2(cfg[field]);
-      if (val === 0) continue;
-      const acc = ensureAccount(normalizeGlAccountTitle(cfg.label), cfg.type, cfg.normal);
-      acc.opening_balance = val;
-      if (cfg.normal === 'debit') {
-        if (val >= 0) {
-          acc.debit_total += val;
-          acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
+    } else if (targetYear === 2026 || targetYear === 2025) {
+      const field = targetYear === 2026 ? 'cur' : 'prev';
+      for (const cfg of Object.values(OPENING_BASELINE)) {
+        const val = round2(cfg[field]);
+        if (val === 0) continue;
+        const acc = ensureAccount(normalizeGlAccountTitle(cfg.label), cfg.type, cfg.normal);
+        acc.opening_balance = val;
+        if (cfg.normal === 'debit') {
+          if (val >= 0) {
+            acc.debit_total += val;
+            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
+          } else {
+            acc.credit_total += Math.abs(val);
+            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance (Contra)', amount: Math.abs(val), source_type: 'opening' });
+          }
         } else {
-          acc.credit_total += Math.abs(val);
-          acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance (Contra)', amount: Math.abs(val), source_type: 'opening' });
-        }
-      } else {
-        if (val >= 0) {
-          acc.credit_total += val;
-          acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
-        } else {
-          acc.debit_total += Math.abs(val);
-          acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: Math.abs(val), source_type: 'opening' });
+          if (val >= 0) {
+            acc.credit_total += val;
+            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
+          } else {
+            acc.debit_total += Math.abs(val);
+            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: Math.abs(val), source_type: 'opening' });
+          }
         }
       }
     }

@@ -81,6 +81,22 @@ const inferTypeFromCodeOrSection = (
 const fmt = (n: number) =>
   `₱${(Number(n) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const MONTHS = [
+  { value: '', label: 'All Months' },
+  { value: '1', label: 'January' },
+  { value: '2', label: 'February' },
+  { value: '3', label: 'March' },
+  { value: '4', label: 'April' },
+  { value: '5', label: 'May' },
+  { value: '6', label: 'June' },
+  { value: '7', label: 'July' },
+  { value: '8', label: 'August' },
+  { value: '9', label: 'September' },
+  { value: '10', label: 'October' },
+  { value: '11', label: 'November' },
+  { value: '12', label: 'December' },
+];
+
 export default function TrialBalanceTab({
   initialYear = 2026,
   mode = 'trial_balance',
@@ -91,9 +107,11 @@ export default function TrialBalanceTab({
   const router = useRouter();
   const searchParams = useSearchParams();
   const tAccountParam = searchParams?.get('tAccount') || '';
+  const monthParam = searchParams?.get('month') || '';
   const restoredTAccountRef = useRef<string | null>(null);
   const isGlMode = mode === 'general_ledger';
   const [year, setYear] = useState(initialYear);
+  const [month, setMonth] = useState(monthParam);
   const [typeFilter, setTypeFilter] = useState('All');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -121,7 +139,13 @@ export default function TrialBalanceTab({
     try {
       setLoading(true);
       setError(null);
-      const res = await api.get('/reports/t-accounts', { params: { year } });
+      const res = await api.get('/reports/t-accounts', {
+        params: {
+          year,
+          month: month || undefined,
+          exact_month: month ? '1' : undefined,
+        },
+      });
       const accounts: TAccount[] = res.data.accounts || [];
       const tb = res.data.trial_balance || {};
       const map: Record<string, TAccount> = {};
@@ -141,7 +165,7 @@ export default function TrialBalanceTab({
     } finally {
       setLoading(false);
     }
-  }, [year]);
+  }, [year, month]);
 
   useEffect(() => {
     loadTrialBalance();
@@ -167,6 +191,7 @@ export default function TrialBalanceTab({
       baseParams.set('fromReport', 'general_ledger');
       baseParams.set('returnAccount', selectedTAccount.account_name);
       baseParams.set('year', String(year));
+      if (month) baseParams.set('month', month);
 
       if (p.source_type === 'check_voucher') {
         const cvId = p.entry_id?.startsWith('cv-') ? p.entry_id.slice(3) : '';
@@ -208,7 +233,7 @@ export default function TrialBalanceTab({
       if (p.jev_no) baseParams.set('search', p.jev_no);
       router.push(`/dashboard/general-journal?${baseParams.toString()}`);
     },
-    [selectedTAccount, year, router]
+    [selectedTAccount, year, month, router]
   );
 
   const filtered = useMemo(() => {
@@ -303,9 +328,22 @@ export default function TrialBalanceTab({
 
           <AnimatedSelect
             value={String(year)}
-            onChange={(val) => setYear(Number(val))}
+            onChange={(val) => {
+              setYear(Number(val));
+              setPage(1);
+            }}
             className="min-w-[115px]"
             options={[2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
+          />
+
+          <AnimatedSelect
+            value={month}
+            onChange={(val) => {
+              setMonth(val);
+              setPage(1);
+            }}
+            className="min-w-[145px]"
+            options={MONTHS}
           />
 
           <button
@@ -509,7 +547,10 @@ export default function TrialBalanceTab({
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-200 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
                       {selectedTAccount.account_type}
                     </span>
-                    <span className="text-[11px] text-neutral-500">T-Account Ledger • Year {year}</span>
+                    <span className="text-[11px] text-neutral-500">
+                      T-Account Ledger • Year {year}
+                      {month ? ` • ${MONTHS.find((m) => m.value === month)?.label || `Through Month ${month}`}` : ''}
+                    </span>
                   </div>
                   <h2 className="text-base font-black text-on-surface dark:text-white mt-0.5">
                     {selectedTAccount.account_name}
