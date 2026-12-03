@@ -6,7 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import BackButton from '@/components/BackButton';
 import GeneralJournalTab from '@/components/reports/GeneralJournalTab';
 import { DisbursementContent } from '@/components/disbursement/DisbursementContent';
-import { BookOpen, ReceiptText, Plus } from 'lucide-react';
+import { BookOpen, ReceiptText, Plus, ArrowLeft } from 'lucide-react';
 
 function GeneralJournalPageContent() {
   const { user } = useAuth();
@@ -16,12 +16,15 @@ function GeneralJournalPageContent() {
   const tabParam = searchParams?.get('tab');
   const voucherIdParam = searchParams?.get('voucherId');
   const fromReportParam = searchParams?.get('fromReport');
+  const returnAccountParam = searchParams?.get('returnAccount') || '';
+  const searchParam = searchParams?.get('search') || '';
   const shouldOpenCheckVouchers =
-    tabParam === 'check_vouchers' ||
-    tabParam === 'disbursements' ||
-    Boolean(voucherIdParam) ||
-    Boolean(fromReportParam) ||
-    Boolean(tabParam && ['summary', 'stl_replenishment', 'revolving_fund_replenishment', 'petty_cash_replenishment', 'merchandise_payment', 'operation_expense', 'services_expense'].includes(tabParam));
+    tabParam !== 'journal' &&
+    (tabParam === 'check_vouchers' ||
+      tabParam === 'disbursements' ||
+      Boolean(voucherIdParam) ||
+      Boolean(fromReportParam) ||
+      Boolean(tabParam && ['summary', 'stl_replenishment', 'revolving_fund_replenishment', 'petty_cash_replenishment', 'merchandise_payment', 'operation_expense', 'services_expense'].includes(tabParam)));
 
   const [activeMainTab, setActiveMainTab] = useState<'journal' | 'check_vouchers'>(
     shouldOpenCheckVouchers ? 'check_vouchers' : 'journal'
@@ -31,10 +34,12 @@ function GeneralJournalPageContent() {
   const [journalRefreshTrigger, setJournalRefreshTrigger] = useState(0);
 
   useEffect(() => {
-    if (shouldOpenCheckVouchers) {
+    if (tabParam === 'journal') {
+      setActiveMainTab('journal');
+    } else if (shouldOpenCheckVouchers) {
       setActiveMainTab('check_vouchers');
     }
-  }, [shouldOpenCheckVouchers]);
+  }, [tabParam, shouldOpenCheckVouchers]);
 
   useEffect(() => {
     if (user && user.role !== 'admin' && user.role !== 'staff') {
@@ -57,7 +62,25 @@ function GeneralJournalPageContent() {
     <div className="space-y-6 animate-micro-elevate print:p-0">
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 print:hidden">
         <div>
-          <BackButton href="/dashboard">Back to Overview</BackButton>
+          <div className="flex flex-wrap items-center gap-2">
+            <BackButton href="/dashboard">Back to Overview</BackButton>
+            {fromReportParam === 'general_ledger' && activeMainTab === 'journal' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const p = new URLSearchParams();
+                  p.set('tab', 'general_ledger');
+                  if (yearParam) p.set('year', yearParam);
+                  if (returnAccountParam) p.set('tAccount', returnAccountParam);
+                  router.push(`/dashboard/bank-recon?${p.toString()}`);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/80 text-emerald-800 dark:text-emerald-300 font-bold text-xs border border-emerald-300 dark:border-emerald-700 shadow-2xs transition-all cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Back to General Ledger{returnAccountParam ? ` (${returnAccountParam})` : ''}</span>
+              </button>
+            )}
+          </div>
           <div className="mt-2">
             <h1 className="text-2xl font-black tracking-tight text-neutral-900 dark:text-white">
               Journal Entry &amp; Check Vouchers
@@ -120,6 +143,7 @@ function GeneralJournalPageContent() {
       <div className={activeMainTab === 'journal' ? 'block' : 'hidden'}>
         <GeneralJournalTab
           initialYear={initialYear}
+          initialSearch={searchParam}
           refreshTrigger={journalRefreshTrigger}
           jevCreateSignal={jevCreateSignal}
         />

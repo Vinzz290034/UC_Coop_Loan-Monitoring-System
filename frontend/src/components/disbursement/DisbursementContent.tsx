@@ -1492,11 +1492,21 @@ export function DisbursementContent({
       ? 'Balance Sheet'
       : fromReport === 'bank_recon'
       ? 'Bank Recon'
+      : fromReport === 'general_ledger'
+      ? 'General Ledger'
       : 'Expense Breakdown';
 
   const handleBackToReport = useCallback(() => {
     if (fromReport === 'bank_recon') {
       router.push('/dashboard/bank-recon');
+      return;
+    }
+    if (fromReport === 'general_ledger') {
+      const p = new URLSearchParams();
+      p.set('tab', 'general_ledger');
+      if (returnYear) p.set('year', returnYear);
+      if (returnAccount) p.set('tAccount', returnAccount);
+      router.push(`/dashboard/bank-recon?${p.toString()}`);
       return;
     }
     const p = new URLSearchParams();
@@ -3368,7 +3378,7 @@ export function DisbursementContent({
     viewMode: 'summary' | 'detailed' = 'detailed'
   ) => {
     if (!voucherIdOrNo) return;
-    const directMatch = checkVouchers.find(v => v.id === voucherIdOrNo || v.voucher_no === voucherIdOrNo);
+    const directMatch = checkVouchers.find(v => String(v.id) === String(voucherIdOrNo) || v.voucher_no === voucherIdOrNo);
     if (directMatch) {
       setSelectedCvForModal(directMatch);
       setModalCvViewMode(viewMode);
@@ -3410,11 +3420,11 @@ export function DisbursementContent({
   // Auto-open check voucher from URL parameter (e.g. redirected from reports)
   useEffect(() => {
     const voucherParam = searchParams.get('voucher') || searchParams.get('voucher_no') || searchParams.get('cv');
-    const idParam = searchParams.get('id');
+    const idParam = searchParams.get('id') || searchParams.get('voucherId');
     const targetParam = idParam || voucherParam;
     if (targetParam && mounted) {
       setActiveTab('summary');
-      if (voucherParam && !idParam) setCvSearch(voucherParam);
+      if (voucherParam) setCvSearch(voucherParam);
       openCheckVoucherModalByIdOrNo(targetParam, voucherParam || undefined, 'detailed');
     }
   }, [searchParams, mounted]);

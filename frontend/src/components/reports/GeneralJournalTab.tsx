@@ -64,10 +64,12 @@ const MONTHS = [
 
 export default function GeneralJournalTab({
   initialYear = 2026,
+  initialSearch = '',
   refreshTrigger = 0,
   jevCreateSignal = 0,
 }: {
   initialYear?: number;
+  initialSearch?: string;
   refreshTrigger?: number;
   jevCreateSignal?: number;
 }) {
@@ -75,12 +77,19 @@ export default function GeneralJournalTab({
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
   }, []);
-  const [viewMode, setViewMode] = useState<'daily' | 'all'>('daily');
+  const [viewMode, setViewMode] = useState<'daily' | 'all'>(initialSearch ? 'all' : 'daily');
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
   const [year, setYear] = useState(initialYear);
   const [month, setMonth] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setViewMode('all');
+      setSearch(initialSearch);
+    }
+  }, [initialSearch]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [entries, setEntries] = useState<JournalEntry[]>([]);

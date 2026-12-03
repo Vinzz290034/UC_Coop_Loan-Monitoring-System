@@ -687,6 +687,7 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
       if (line.debit > 0) {
         acc.debit_total = round2(acc.debit_total + line.debit);
         acc.debits.push({
+          entry_id: je.entry_id,
           date: je.date,
           jev_no: je.jev_no,
           payee: je.payee,
@@ -698,6 +699,7 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
       if (line.credit > 0) {
         acc.credit_total = round2(acc.credit_total + line.credit);
         acc.credits.push({
+          entry_id: je.entry_id,
           date: je.date,
           jev_no: je.jev_no,
           payee: je.payee,

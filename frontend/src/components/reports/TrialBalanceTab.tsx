@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useEffect, useState, useMemo, useCallback } from 'react';
+import React, { useEffect, useState, useMemo, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import api from '@/lib/api';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
-import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2 } from 'lucide-react';
+import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink } from 'lucide-react';
 
 interface TrialBalanceRow {
   account_name: string;
@@ -17,6 +18,7 @@ interface TrialBalanceRow {
 }
 
 interface TAccountPosting {
+  entry_id?: string;
   date: string;
   jev_no: string;
   payee?: string;
@@ -86,6 +88,10 @@ export default function TrialBalanceTab({
   initialYear?: number;
   mode?: 'general_ledger' | 'trial_balance';
 }) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const tAccountParam = searchParams?.get('tAccount') || '';
+  const restoredTAccountRef = useRef<string | null>(null);
   const isGlMode = mode === 'general_ledger';
   const [year, setYear] = useState(initialYear);
   const [typeFilter, setTypeFilter] = useState('All');
@@ -140,6 +146,70 @@ export default function TrialBalanceTab({
   useEffect(() => {
     loadTrialBalance();
   }, [loadTrialBalance]);
+
+  useEffect(() => {
+    if (!tAccountParam || restoredTAccountRef.current === tAccountParam) return;
+    const entries = Object.values(tAccountsByKey);
+    if (entries.length === 0) return;
+    const match = entries.find(
+      (acc) => acc.account_name.toLowerCase() === tAccountParam.trim().toLowerCase()
+    );
+    if (match) {
+      restoredTAccountRef.current = tAccountParam;
+      setSelectedTAccount(match);
+    }
+  }, [tAccountParam, tAccountsByKey]);
+
+  const handleInspectPosting = useCallback(
+    (p: TAccountPosting) => {
+      if (!selectedTAccount || p.source_type === 'opening') return;
+      const baseParams = new URLSearchParams();
+      baseParams.set('fromReport', 'general_ledger');
+      baseParams.set('returnAccount', selectedTAccount.account_name);
+      baseParams.set('year', String(year));
+
+      if (p.source_type === 'check_voucher') {
+        const cvId = p.entry_id?.startsWith('cv-') ? p.entry_id.slice(3) : '';
+        const voucherNo = (p.jev_no || '').replace(/^CV\s*#/i, '').trim();
+        baseParams.set('tab', 'check_vouchers');
+        if (cvId) baseParams.set('id', cvId);
+        if (voucherNo) baseParams.set('voucher', voucherNo);
+        router.push(`/dashboard/general-journal?${baseParams.toString()}`);
+        return;
+      }
+
+      if (p.source_type === 'collection') {
+        const orNo = (p.jev_no || '').replace(/^OR\s*#/i, '').trim();
+        if (orNo) baseParams.set('search', orNo);
+        router.push(`/dashboard/collection?${baseParams.toString()}`);
+        return;
+      }
+
+      if (p.source_type === 'manual_jev') {
+        baseParams.set('tab', 'journal');
+        if (p.jev_no) baseParams.set('search', p.jev_no);
+        router.push(`/dashboard/general-journal?${baseParams.toString()}`);
+        return;
+      }
+
+      if (p.source_type === 'revolving_fund') {
+        baseParams.set('tab', 'revolving_funds');
+        router.push(`/dashboard/loans?${baseParams.toString()}`);
+        return;
+      }
+
+      if (p.source_type === 'share_capital') {
+        baseParams.set('tab', 'share_capital');
+        router.push(`/dashboard/accounting?${baseParams.toString()}`);
+        return;
+      }
+
+      baseParams.set('tab', 'journal');
+      if (p.jev_no) baseParams.set('search', p.jev_no);
+      router.push(`/dashboard/general-journal?${baseParams.toString()}`);
+    },
+    [selectedTAccount, year, router]
+  );
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -519,24 +589,49 @@ export default function TrialBalanceTab({
                           (d.description || '').toLowerCase().includes(q)
                         );
                       })
-                      .map((d, idx) => (
-                        <div key={idx} className="flex items-start justify-between gap-2 py-1.5 border-b border-outline-variant/30 last:border-b-0">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] font-bold text-neutral-500">{d.date}</span>
-                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-surface-container text-on-surface dark:text-neutral-200">
-                                {d.jev_no}
-                              </span>
+                      .map((d, idx) => {
+                        const clickable = d.source_type !== 'opening';
+                        return (
+                          <div
+                            key={idx}
+                            role={clickable ? 'button' : undefined}
+                            tabIndex={clickable ? 0 : undefined}
+                            onClick={clickable ? () => handleInspectPosting(d) : undefined}
+                            onKeyDown={
+                              clickable
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleInspectPosting(d);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            title={clickable ? `Open ${d.jev_no} source transaction` : undefined}
+                            className={`flex items-start justify-between gap-2 py-1.5 px-1.5 -mx-1.5 rounded-lg border-b border-outline-variant/30 last:border-b-0 ${
+                              clickable
+                                ? 'cursor-pointer hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30 transition-colors group'
+                                : ''
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono text-[10px] font-bold text-neutral-500">{d.date}</span>
+                                <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-surface-container text-on-surface dark:text-neutral-200 group-hover:bg-emerald-100 dark:group-hover:bg-emerald-900/50 group-hover:text-emerald-800 dark:group-hover:text-emerald-300 transition-colors">
+                                  {d.jev_no}
+                                  {clickable && <ExternalLink className="w-2.5 h-2.5 opacity-60 group-hover:opacity-100" />}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-neutral-600 dark:text-neutral-300 truncate mt-0.5" title={d.description}>
+                                {d.payee ? `${d.payee} — ` : ''}{d.description}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-neutral-600 dark:text-neutral-300 truncate mt-0.5" title={d.description}>
-                              {d.payee ? `${d.payee} — ` : ''}{d.description}
-                            </div>
+                            <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                              {fmt(d.amount)}
+                            </span>
                           </div>
-                          <span className="font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                            {fmt(d.amount)}
-                          </span>
-                        </div>
-                      ))
+                        );
+                      })
                   )}
                 </div>
               </div>
@@ -571,24 +666,49 @@ export default function TrialBalanceTab({
                           (c.description || '').toLowerCase().includes(q)
                         );
                       })
-                      .map((c, idx) => (
-                        <div key={idx} className="flex items-start justify-between gap-2 py-1.5 border-b border-outline-variant/30 last:border-b-0">
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <span className="font-mono text-[10px] font-bold text-neutral-500">{c.date}</span>
-                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-surface-container text-on-surface dark:text-neutral-200">
-                                {c.jev_no}
-                              </span>
+                      .map((c, idx) => {
+                        const clickable = c.source_type !== 'opening';
+                        return (
+                          <div
+                            key={idx}
+                            role={clickable ? 'button' : undefined}
+                            tabIndex={clickable ? 0 : undefined}
+                            onClick={clickable ? () => handleInspectPosting(c) : undefined}
+                            onKeyDown={
+                              clickable
+                                ? (e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      handleInspectPosting(c);
+                                    }
+                                  }
+                                : undefined
+                            }
+                            title={clickable ? `Open ${c.jev_no} source transaction` : undefined}
+                            className={`flex items-start justify-between gap-2 py-1.5 px-1.5 -mx-1.5 rounded-lg border-b border-outline-variant/30 last:border-b-0 ${
+                              clickable
+                                ? 'cursor-pointer hover:bg-sky-50/70 dark:hover:bg-sky-950/30 transition-colors group'
+                                : ''
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="font-mono text-[10px] font-bold text-neutral-500">{c.date}</span>
+                                <span className="inline-flex items-center gap-1 font-mono text-[10px] font-bold px-1.5 py-0.2 rounded bg-neutral-100 dark:bg-surface-container text-on-surface dark:text-neutral-200 group-hover:bg-sky-100 dark:group-hover:bg-sky-900/50 group-hover:text-sky-800 dark:group-hover:text-sky-300 transition-colors">
+                                  {c.jev_no}
+                                  {clickable && <ExternalLink className="w-2.5 h-2.5 opacity-60 group-hover:opacity-100" />}
+                                </span>
+                              </div>
+                              <div className="text-[11px] text-neutral-600 dark:text-neutral-300 truncate mt-0.5" title={c.description}>
+                                {c.payee ? `${c.payee} — ` : ''}{c.description}
+                              </div>
                             </div>
-                            <div className="text-[11px] text-neutral-600 dark:text-neutral-300 truncate mt-0.5" title={c.description}>
-                              {c.payee ? `${c.payee} — ` : ''}{c.description}
-                            </div>
+                            <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
+                              {fmt(c.amount)}
+                            </span>
                           </div>
-                          <span className="font-mono font-bold text-sky-700 dark:text-sky-400 whitespace-nowrap">
-                            {fmt(c.amount)}
-                          </span>
-                        </div>
-                      ))
+                        );
+                      })
                   )}
                 </div>
               </div>

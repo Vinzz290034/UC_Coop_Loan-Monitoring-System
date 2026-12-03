@@ -471,6 +471,8 @@ function CollectionPageContent() {
       ? 'Balance Sheet'
       : fromReport === 'bank_recon'
       ? 'Bank Recon'
+      : fromReport === 'general_ledger'
+      ? 'General Ledger'
       : fromReport === 'merchandise'
       ? 'Merchandise Sales & Profit'
       : 'Reports';
@@ -481,6 +483,13 @@ function CollectionPageContent() {
       if (returnYear) p.set('year', returnYear);
       const qs = p.toString();
       router.push(`/dashboard/bank-recon${qs ? `?${qs}` : ''}`);
+      return;
+    }
+    if (fromReport === 'general_ledger') {
+      p.set('tab', 'general_ledger');
+      if (returnYear) p.set('year', returnYear);
+      if (returnAccount) p.set('tAccount', returnAccount);
+      router.push(`/dashboard/bank-recon?${p.toString()}`);
       return;
     }
     p.set('tab', fromReport || 'statement_of_operations');
