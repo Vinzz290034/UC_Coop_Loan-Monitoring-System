@@ -232,6 +232,9 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     s = s.replace(/^cib\s*[-–—]?\s*metro\s*bank\b/, 'cash in bank mbtc');
     s = s.replace(/\bloans\s+receivable\b/g, 'loan receivable');
     s = s.replace(/\bloans\s+payable\b/g, 'loan payable');
+    s = s.replace(/\bexpenses\b/g, 'expense');
+    s = s.replace(/\bfees\b/g, 'fee');
+    s = s.replace(/\bshares\b/g, 'share');
     return s.replace(/[^a-z0-9]+/g, ' ').trim();
   };
 
@@ -248,26 +251,100 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     }
   }
 
+  const hasOfficialCoa = coaRes.rows.length > 0;
+  const coaFallbackByType = new Map();
+  if (hasOfficialCoa) {
+    const pickCoaFallback = (typeName, preferredPatterns) => {
+      for (const pat of preferredPatterns) {
+        const hit = coaRes.rows.find(
+          (r) => String(r.account_type || '').toLowerCase().includes(typeName.toLowerCase()) && pat.test(String(r.account_title || ''))
+        );
+        if (hit) return String(hit.account_title).trim();
+      }
+      const anyType = coaRes.rows.find((r) => String(r.account_type || '').toLowerCase().includes(typeName.toLowerCase()));
+      return anyType ? String(anyType.account_title).trim() : null;
+    };
+    coaFallbackByType.set('Asset', pickCoaFallback('asset', [/other\s*asset/i, /accounts?\s*receivable\s*-\s*other/i, /receivable/i]));
+    coaFallbackByType.set('Liabilities', pickCoaFallback('liab', [/other\s*payable/i, /accounts?\s*payable/i]));
+    coaFallbackByType.set('Equity', pickCoaFallback('equit', [/undivided/i, /common\s*share/i]));
+    coaFallbackByType.set('Revenue', pickCoaFallback('rev', [/miscellaneous\s*income/i, /other\s*income/i, /service\s*income/i, /sales/i]));
+    coaFallbackByType.set('Expense', pickCoaFallback('exp', [/miscellaneous/i, /general\s*expense/i, /operation/i]));
+  }
+
+  const resolveBookTitle = (candidate) => {
+    const lower = String(candidate || '').trim().toLowerCase();
+    if (coaTitleByLower.has(lower)) return coaTitleByLower.get(lower);
+    const cKey = canonicalKey(candidate);
+    if (cKey && coaCanonicalMap.has(cKey)) return coaCanonicalMap.get(cKey);
+    return candidate;
+  };
+
+  const clampToOfficialCoa = (title) => {
+    if (!hasOfficialCoa || !title) return title;
+    const lower = title.toLowerCase();
+    if (coaTitleByLower.has(lower)) return coaTitleByLower.get(lower);
+    const cKey = canonicalKey(title);
+    if (cKey && coaCanonicalMap.has(cKey)) return coaCanonicalMap.get(cKey);
+    const cls = inferAccountClassification(title, coaTypeMap);
+    return coaFallbackByType.get(cls.type) || title;
+  };
+
   const normalizeGlAccountTitle = (raw) => {
-    const trimmed = String(raw || '').trim();
+    let trimmed = String(raw || '').trim();
+    if (!trimmed) return '';
+    // Strip borrower/note suffix after semicolon (e.g. "Cash Express - Loans Receivable; Benigay")
+    if (trimmed.includes(';')) {
+      trimmed = trimmed.split(';')[0].trim();
+    }
     if (!trimmed) return '';
     const lower = trimmed.toLowerCase();
-    if (/^(cib\s*[-–—]?\s*bdo|cash\s*in\s*bank\s*[-–—]?\s*bdo|bdo)$/i.test(trimmed)) {
-      return 'Cash in Bank - BDO';
-    }
-    if (/^(cib\s*[-–—]?\s*(mbtc|metro\s*bank)|cash\s*in\s*bank\s*[-–—]?\s*(mbtc|metro\s*bank)|mbtc)$/i.test(trimmed)) {
-      return 'Cash in Bank - MBTC';
-    }
-    if (/^(cash\s*in\s*vault|cash\s*on\s*hand\s*[-–—]?\s*vault)$/i.test(trimmed)) {
-      return 'Cash in Vault';
-    }
-    if (/^(common\s*shares?|share\s*capital(\s*[-–—]?\s*common)?)$/i.test(trimmed)) {
-      return 'Common Shares - Subscribed & Paid-Up';
-    }
     if (coaTitleByLower.has(lower)) return coaTitleByLower.get(lower);
     const cKey = canonicalKey(trimmed);
     if (cKey && coaCanonicalMap.has(cKey)) return coaCanonicalMap.get(cKey);
-    return trimmed;
+
+    if (/^(cib\s*[-–—]?\s*bdo|cash\s*in\s*bank\s*[-–—]?\s*bdo|bdo)$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Cash in Bank - BDO'));
+    }
+    if (/^(cib\s*[-–—]?\s*(mbtc|metro\s*bank)|cash\s*in\s*bank\s*[-–—]?\s*(mbtc|metro\s*bank)|mbtc)$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Cash in Bank - MBTC'));
+    }
+    if (/^(cash\s*in\s*vault|cash\s*on\s*hand\s*[-–—]?\s*vault)$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Cash in Vault'));
+    }
+    if (/^(common\s*shares?|share\s*capital(\s*[-–—]?\s*common)?)$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Common Shares - Subscribed & Paid-Up'));
+    }
+    if (/^a\s*\/\s*r\s*[-–—]?\s*insurance$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Accounts Receivable - Insurance'));
+    }
+    if (/^accum\.?\s*depr\.?\s*[-–—]?\s*furniture/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Accumulated Depreciation - Furnitures & Fixtures'));
+    }
+    if (/^accum\.?\s*depr\.?\s*[-–—]?\s*office\s*equipment/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Accumulated Depreciation - Office Equipment'));
+    }
+    if (/^(loans?\s*receivable\s*[-–—]?\s*)?calamity(\s*loans?)?(\s*[-–—]\s*loans?\s*receivable)?$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Loans Receivable - Calamity'));
+    }
+    if (/^(loans?\s*receivable\s*[-–—]?\s*)?cash\s*express(\s*[-–—]?\s*(current|loans?\s*receivable))?$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Loans Receivable - Cash Express'));
+    }
+    if (/^(loans?\s*receivable\s*[-–—]?\s*)?(cash\s*)?emergency(\s*loans?)?(\s*[-–—]\s*loans?\s*receivable)?$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Loans Receivable - Emergency'));
+    }
+    if (/^(loans?\s*receivable\s*[-–—]?\s*)?special(\s*occasion)?(\s*loans?)?(\s*[-–—]\s*loans?\s*receivable)?$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Loans Receivable - Special Occasion'));
+    }
+    if (/^(loans?\s*receivable\s*[-–—]?\s*)?(regular|salary|project)(\s*loans?)?(\s*[-–—]\s*loans?\s*receivable)?$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle('Loans Receivable - Regular'));
+    }
+    if (/^(merchandise\s*sales|sales)$/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle(coaTitleByLower.has('merchandise sales') ? 'Merchandise Sales' : coaTitleByLower.has('sales') ? 'Sales' : 'Merchandise Sales'));
+    }
+    if (/^(service\s*(income|fee|revenue)|photocopy|printing|hardbound|gnomonic|scoresheet|gcash|2x2|locker\s*rent)/i.test(trimmed)) {
+      return clampToOfficialCoa(resolveBookTitle(coaTitleByLower.has('service income') ? 'Service Income' : coaTitleByLower.has('service fee') ? 'Service Fee' : 'Service Income'));
+    }
+    return clampToOfficialCoa(trimmed);
   };
 
   const journalEntries = [];
@@ -420,7 +497,15 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
       for (const it of col.items) {
         const rev = round2(parseFloat(String(it.revenue)) || ((parseFloat(String(it.quantity)) || 1) * (parseFloat(String(it.selling_price || 0)) || 0)));
         if (rev > 0) {
-          lines.push({ account_name: it.item || it.item_name || 'Merchandise Sales', account_type: 'Revenue', normal: 'credit', debit: 0, credit: rev });
+          const itemLabel = String(it.item || it.item_name || '').trim();
+          const lowerItem = itemLabel.toLowerCase();
+          const matchedCoa = coaTitleByLower.has(lowerItem)
+            ? coaTitleByLower.get(lowerItem)
+            : coaCanonicalMap.get(canonicalKey(itemLabel));
+          const accName =
+            matchedCoa ||
+            (it.item_type === 'service' ? 'Service Income' : 'Merchandise Sales');
+          lines.push({ account_name: accName, account_type: 'Revenue', normal: 'credit', debit: 0, credit: rev });
           credited += rev;
         }
       }
@@ -428,7 +513,11 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
 
     const rem = round2(totalAmt - credited);
     if (rem > 0.01) {
-      const fallbackAcc = col.service_type || col.item_name || col.other_category || col.particulars || 'Collection Revenue';
+      const fallbackAcc = col.service_type
+        ? 'Service Income'
+        : col.item_name
+        ? 'Merchandise Sales'
+        : col.other_category || 'Miscellaneous Income';
       lines.push({ account_name: fallbackAcc, debit: 0, credit: rem });
     }
 
@@ -551,6 +640,15 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
   await ensureManualJournalTables();
   await ensureImportedOpeningBalancesTable();
 
+  // Seed all official Book of Accounts (chart_of_accounts) so GL mirrors Book of Accounts 1:1
+  if (hasOfficialCoa) {
+    for (const row of coaRes.rows) {
+      if (row.account_title) {
+        ensureAccount(String(row.account_title).trim());
+      }
+    }
+  }
+
   const importedOpeningRes = await pool.query(
     `SELECT id, source_label, account_code, account_name, account_type, normal_balance, opening_balance
      FROM imported_opening_balances
@@ -564,7 +662,8 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
       const val = round2(row.opening_balance);
       if (val === 0) continue;
       const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
-      const acc = ensureAccount(row.account_name, row.account_type, normal);
+      const normalizedOpeningName = normalizeGlAccountTitle(row.account_name);
+      const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
       acc.opening_balance = round2(acc.opening_balance + val);
       const desc = row.source_label || 'Imported Opening Balance';
       if (normal === 'debit') {
@@ -590,7 +689,7 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     for (const cfg of Object.values(OPENING_BASELINE)) {
       const val = round2(cfg[field]);
       if (val === 0) continue;
-      const acc = ensureAccount(cfg.label, cfg.type, cfg.normal);
+      const acc = ensureAccount(normalizeGlAccountTitle(cfg.label), cfg.type, cfg.normal);
       acc.opening_balance = val;
       if (cfg.normal === 'debit') {
         if (val >= 0) {
@@ -656,11 +755,12 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
         trial_credit: tbCredit,
       };
     })
-    .filter((a) => a.debit_total > 0 || a.credit_total > 0)
+    .filter((a) => hasOfficialCoa || a.debit_total > 0 || a.credit_total > 0)
     .sort((a, b) => (TYPE_ORDER[a.account_type] || 99) - (TYPE_ORDER[b.account_type] || 99) || a.account_name.localeCompare(b.account_name));
 
-  const trialBalanceTotalDebit = round2(accounts.reduce((s, a) => s + a.trial_debit, 0));
-  const trialBalanceTotalCredit = round2(accounts.reduce((s, a) => s + a.trial_credit, 0));
+  const trialBalanceRows = accounts.filter((a) => a.debit_total > 0 || a.credit_total > 0);
+  const trialBalanceTotalDebit = round2(trialBalanceRows.reduce((s, a) => s + a.trial_debit, 0));
+  const trialBalanceTotalCredit = round2(trialBalanceRows.reduce((s, a) => s + a.trial_credit, 0));
 
   const journalTotalDebit = round2(journalEntries.reduce((s, j) => s + j.total_debit, 0));
   const journalTotalCredit = round2(journalEntries.reduce((s, j) => s + j.total_credit, 0));
@@ -709,7 +809,7 @@ export async function buildAccountingLedger({ year, month = null } = {}) {
     },
     t_accounts: accounts,
     trial_balance: {
-      rows: accounts.map((a) => ({
+      rows: trialBalanceRows.map((a) => ({
         account_name: a.account_name,
         account_type: a.account_type,
         debit_total: a.debit_total,
