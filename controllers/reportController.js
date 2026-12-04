@@ -5150,10 +5150,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         },
         {
           key: 'services',
-          title: 'Income from Services',
+          title: 'Income and Collection from Service',
           plain_title: 'Money earned from store services',
           description: 'Gcash, Bonggo, Wifi, Water Vendo, Printing & Photocopy, Locker & Key Duplicate, Type A & B, GALA and other cooperative services.',
-          total_label: 'TOTAL: Income from Services',
+          total_label: 'TOTAL: Income and Collection from Service',
           groups: [
             {
               title: 'Coop Services & Fees',
