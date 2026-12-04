@@ -195,6 +195,7 @@ export default function AccountingPage() {
   const [scSearch, setScSearch] = useState('');
   const [scMembershipFilter, setScMembershipFilter] = useState('');
   const [scStatusFilter, setScStatusFilter] = useState('');
+  const [scYear, setScYear] = useState<number>(new Date().getFullYear());
   const [scPage, setScPage] = useState(1);
   const [scPageSize, setScPageSize] = useState(20);
   const [viewingScMember, setViewingScMember] = useState<any | null>(null);
@@ -248,7 +249,7 @@ export default function AccountingPage() {
     if (!isAdminOrManager) return;
     try {
       setLoadingScSummary(true);
-      const res = await api.get('/accounts/share-capital-summary');
+      const res = await api.get('/accounts/share-capital-summary', { params: { year: scYear } });
       setScSummaryRows(res.data?.data || []);
       setScSummaryTotals({
         overall_total: res.data?.overall_total || 0,
@@ -260,7 +261,7 @@ export default function AccountingPage() {
     } finally {
       setLoadingScSummary(false);
     }
-  }, [isAdminOrManager]);
+  }, [isAdminOrManager, scYear]);
 
   useEffect(() => {
     if (isAdminOrManager && activeTab === 'share_capital') {
@@ -1681,6 +1682,12 @@ export default function AccountingPage() {
                     />
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    <AnimatedSelect
+                      value={String(scYear)}
+                      onChange={(val) => setScYear(Number(val))}
+                      className="min-w-[115px] py-2"
+                      options={[2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
+                    />
                     <AnimatedSelect
                       value={scMembershipFilter}
                       onChange={(val) => setScMembershipFilter(val)}

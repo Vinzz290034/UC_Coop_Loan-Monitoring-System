@@ -229,9 +229,12 @@ export const getShareCapital = async (req, res, next) => {
 // @desc    Get all members with Total Shared Capital and Average Shared Capital
 // @route   GET /api/accounts/share-capital-summary
 // @access  Protected (Admin, Staff)
-export const getAllShareCapitalSummary = async (_req, res, next) => {
+export const getAllShareCapitalSummary = async (req, res, next) => {
   try {
-    const result = await query(`
+    const targetYear = Number(req.query.year) || new Date().getFullYear();
+
+    const [result, txRes] = await Promise.all([
+      query(`
       SELECT
         m.id,
         m.member_no,
@@ -253,16 +256,6 @@ export const getAllShareCapitalSummary = async (_req, res, next) => {
         ) AS total_shared_capital,
         COALESCE(
           (
-            SELECT AVG(sct.amount)
-            FROM share_capital_transactions sct
-            WHERE sct.member_id = m.id
-              AND sct.transaction_type = 'credit'
-              AND COALESCE(sct.status, 'completed') = 'completed'
-          ),
-          0
-        ) AS average_shared_capital,
-        COALESCE(
-          (
             SELECT COUNT(*)::int
             FROM share_capital_transactions sct
             WHERE sct.member_id = m.id
@@ -280,14 +273,48 @@ export const getAllShareCapitalSummary = async (_req, res, next) => {
         CASE WHEN m.member_no ~ '^[0-9]+-[0-9]+$' THEN SPLIT_PART(m.member_no, '-', 2)::INT ELSE 999999 END ASC,
         m.member_no ASC NULLS LAST,
         m.last_name ASC
-    `);
+    `),
+      query(
+        `SELECT member_id, TO_CHAR(transaction_date, 'YYYY-MM-DD') AS tx_date, balance_after
+         FROM share_capital_transactions
+         WHERE COALESCE(status, 'completed') = 'completed'
+           AND transaction_date <= $1
+         ORDER BY member_id ASC, transaction_date ASC, id ASC`,
+        [`${targetYear}-12-31`]
+      ),
+    ]);
 
-    const rows = result.rows.map((r) => ({
-      ...r,
-      total_shared_capital: Math.round((parseFloat(r.total_shared_capital) || 0) * 100) / 100,
-      average_shared_capital: Math.round((parseFloat(r.average_shared_capital) || 0) * 100) / 100,
-      tx_count: Number(r.tx_count) || 0,
-    }));
+    // Compute 12-month Average Share Capital for targetYear:
+    // Each month's balance carries over prior years' ending balance plus any updates up to that month, summed across Jan-Dec and divided by 12.
+    const monthlyBalancesByMember = new Map();
+    const yearStartStr = `${targetYear}-01-01`;
+    for (const tx of txRes.rows) {
+      let months = monthlyBalancesByMember.get(tx.member_id);
+      if (!months) {
+        months = Array(12).fill(0);
+        monthlyBalancesByMember.set(tx.member_id, months);
+      }
+      const bal = parseFloat(tx.balance_after) || 0;
+      if (tx.tx_date < yearStartStr) {
+        for (let i = 0; i < 12; i++) months[i] = bal;
+      } else {
+        const mIdx = Number(tx.tx_date.slice(5, 7)) - 1;
+        if (mIdx >= 0 && mIdx < 12) {
+          for (let i = mIdx; i < 12; i++) months[i] = bal;
+        }
+      }
+    }
+
+    const rows = result.rows.map((r) => {
+      const months = monthlyBalancesByMember.get(r.id);
+      const avg12 = months ? months.reduce((s, b) => s + b, 0) / 12 : 0;
+      return {
+        ...r,
+        total_shared_capital: Math.round((parseFloat(r.total_shared_capital) || 0) * 100) / 100,
+        average_shared_capital: Math.round(avg12 * 100) / 100,
+        tx_count: Number(r.tx_count) || 0,
+      };
+    });
 
     const overallTotal = Math.round(rows.reduce((s, r) => s + r.total_shared_capital, 0) * 100) / 100;
     const withBalance = rows.filter((r) => r.total_shared_capital > 0);
@@ -297,6 +324,7 @@ export const getAllShareCapitalSummary = async (_req, res, next) => {
 
     return res.status(200).json({
       success: true,
+      year: targetYear,
       overall_total: overallTotal,
       overall_average: overallAverage,
       members_with_balance: withBalance.length,
