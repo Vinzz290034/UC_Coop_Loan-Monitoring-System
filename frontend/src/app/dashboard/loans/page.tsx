@@ -382,6 +382,7 @@ const LOAN_CATEGORIES = {
   REGULAR: 'Regular Loan',
   STL: 'Short Term Loan or STL',
   SPECIAL: 'Special Loan',
+  PRODUCT: 'Product Loan',
 };
 
 const getProductCategory = (name: string, explicitCategory?: string) => {
@@ -408,6 +409,9 @@ const getProductCategory = (name: string, explicitCategory?: string) => {
     lowercaseName.includes('special occasion')
   ) {
     return LOAN_CATEGORIES.STL;
+  }
+  if (lowercaseName.includes('product loan')) {
+    return LOAN_CATEGORIES.PRODUCT;
   }
   return LOAN_CATEGORIES.REGULAR;
 };
@@ -2137,7 +2141,8 @@ function LoansPageContent() {
       const prodName = printLoan?.product_name || 'Loan';
       const isSpecial = /special|calamity/i.test(prodName);
       const isStl = !isSpecial && /stl|short\s*term/i.test(prodName);
-      const folderName = isSpecial ? 'Special Loans' : (isStl ? 'Short Term Loans' : 'Regular Loans');
+      const isProduct = !isSpecial && !isStl && (printLoan?.product_category === LOAN_CATEGORIES.PRODUCT || /product\s*loan/i.test(prodName));
+      const folderName = isSpecial ? 'Special Loans' : isStl ? 'Short Term Loans' : isProduct ? 'Product Loans' : 'Regular Loans';
 
       const payload: any = {
         loan_id: printLoan?.id || null,
@@ -5639,6 +5644,7 @@ function LoansPageContent() {
                     { value: LOAN_CATEGORIES.REGULAR, label: 'Regular Loan' },
                     { value: LOAN_CATEGORIES.STL, label: 'Short Term Loan or STL' },
                     { value: LOAN_CATEGORIES.SPECIAL, label: 'Special Loan' },
+                    { value: LOAN_CATEGORIES.PRODUCT, label: 'Product Loan' },
                   ]}
                 />
               </div>
@@ -5905,7 +5911,7 @@ function LoansPageContent() {
                         {/* Product Category pills */}
                         <div className="space-y-2">
                           <span className="text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase font-label">Select Loan Category:</span>
-                          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                             {Object.entries(LOAN_CATEGORIES).map(([key, label]) => {
                               const isActive = selectedLoanCategory === label;
                               return (
@@ -5974,6 +5980,8 @@ function LoansPageContent() {
                                   <span>Policy Limit: <strong className="text-primary dark:text-secondary font-extrabold">1 active Regular Loan</strong> <span className="text-neutral-500 dark:text-neutral-400 font-medium">(Current: {activeRegularCount} / 1)</span></span>
                                 ) : selectedLoanCategory === LOAN_CATEGORIES.STL ? (
                                   <span>Policy Limit: Up to <strong className="text-primary dark:text-secondary font-extrabold">3 active Short Term Loans (STLs)</strong> <span className="text-neutral-500 dark:text-neutral-400 font-medium">(Current: {activeStlCount} / 3)</span></span>
+                                ) : selectedLoanCategory === LOAN_CATEGORIES.PRODUCT ? (
+                                  <span><strong className="text-primary dark:text-secondary font-extrabold">Product Loan</strong> finances cooperative store merchandise and product purchases.</span>
                                 ) : (
                                   <span>Special Loan includes <strong className="text-primary dark:text-secondary font-extrabold">Mortuary Loan (Columbary Loan)</strong> and Calamity Loan during declared calamity.</span>
                                 )}
@@ -6125,6 +6133,7 @@ function LoansPageContent() {
                                                   .replace(/Short Term Loan\s*-\s*/gi, '')
                                                   .replace(/Regular(?:\s+Loan)?\s*-\s*/gi, '')
                                                   .replace(/Special Loan\s*-\s*/gi, '')
+                                                  .replace(/Product Loan\s*-\s*/gi, '')
                                               )}
                                             </span>
                                             {isMortuaryColumbary && (

@@ -85,7 +85,8 @@ export const syncLoanCheckVoucher = async (clientOrPool, loanId) => {
     const prodName = l.product_name || 'Loan';
     const isSpecial = /special|calamity/i.test(prodName);
     const isStl = !isSpecial && /stl|short\s*term/i.test(prodName);
-    const folderName = isSpecial ? 'Special Loans' : (isStl ? 'Short Term Loans' : 'Regular Loans');
+    const isProduct = !isSpecial && !isStl && (l.product_category === 'Product Loan' || /product\s*loan/i.test(prodName));
+    const folderName = isSpecial ? 'Special Loans' : isStl ? 'Short Term Loans' : isProduct ? 'Product Loans' : 'Regular Loans';
 
     // Short Term Loans (STL) are disbursed from the STL Revolving Fund, NOT individual bank check vouchers!
     if (isStl) {
@@ -416,8 +417,9 @@ export const applyForLoan = async (req, res, next) => {
 
     if (!isStaffOrAdmin) {
       const isSpecialProduct = p.name.toLowerCase().includes('special loan') || p.name.toLowerCase().includes('calamity');
-      const isRegularProduct = !isSpecialProduct && (p.name.toLowerCase().includes('regular loan') || p.name.toLowerCase().startsWith('regular -') || p.name.toLowerCase().includes('regular'));
-      const isStlProduct = !isSpecialProduct && (p.name.toLowerCase().includes('short term loan') || p.name.toLowerCase().includes('stl'));
+      const isProductLoan = p.category === 'Product Loan' || p.name.toLowerCase().includes('product loan');
+      const isRegularProduct = !isSpecialProduct && !isProductLoan && (p.name.toLowerCase().includes('regular loan') || p.name.toLowerCase().startsWith('regular -') || p.name.toLowerCase().includes('regular'));
+      const isStlProduct = !isSpecialProduct && !isProductLoan && (p.name.toLowerCase().includes('short term loan') || p.name.toLowerCase().includes('stl'));
 
       if (isRegularProduct && regularCount >= 1) {
         return res.status(400).json({

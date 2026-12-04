@@ -248,9 +248,13 @@ const LOAN_CATEGORIES = {
   REGULAR: 'Regular Loan',
   STL: 'Short Term Loan or STL',
   SPECIAL: 'Special Loan',
+  PRODUCT: 'Product Loan',
 };
 
-const getProductCategory = (productName: string) => {
+const getProductCategory = (productName: string, explicitCategory?: string) => {
+  if (explicitCategory && Object.values(LOAN_CATEGORIES).includes(explicitCategory)) {
+    return explicitCategory;
+  }
   if (!productName) return LOAN_CATEGORIES.REGULAR;
   const name = productName.toLowerCase();
   if (name.includes('calamity') || name.includes('special loan') || name.includes('mortuary') || name.includes('columbary')) {
@@ -265,6 +269,9 @@ const getProductCategory = (productName: string) => {
     name.includes('special occasion')
   ) {
     return LOAN_CATEGORIES.STL;
+  }
+  if (name.includes('product loan')) {
+    return LOAN_CATEGORIES.PRODUCT;
   }
   return LOAN_CATEGORIES.REGULAR;
 };
@@ -2239,9 +2246,10 @@ export default function OverviewPage() {
                     const amountLabel = minNum === maxNum
                       ? `₱${minNum.toLocaleString()} (Fixed)`
                       : `₱${minNum.toLocaleString()} - ₱${maxNum.toLocaleString()}`;
-                    const prodCategory = getProductCategory(prod.name);
+                    const prodCategory = getProductCategory(prod.name, prod.category);
                     const isSTL = prodCategory === LOAN_CATEGORIES.STL;
                     const isSpecial = prodCategory === LOAN_CATEGORIES.SPECIAL;
+                    const isProduct = prodCategory === LOAN_CATEGORIES.PRODUCT;
 
                     return (
                       <div
@@ -2255,9 +2263,11 @@ export default function OverviewPage() {
                               ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
                               : isSpecial
                                 ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20'
-                                : 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary border border-primary/20 dark:border-secondary/20'
+                                : isProduct
+                                  ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20'
+                                  : 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary border border-primary/20 dark:border-secondary/20'
                               }`}>
-                              {isSTL ? 'Short Term Loan' : isSpecial ? 'Special Loan' : 'Regular Facility'}
+                              {isSTL ? 'Short Term Loan' : isSpecial ? 'Special Loan' : isProduct ? 'Product Loan' : 'Regular Facility'}
                             </span>
                             <h4 className="font-headline font-bold text-xs sm:text-sm text-on-surface dark:text-white group-hover:text-primary dark:group-hover:text-secondary transition-colors leading-snug">
                               {prod.name}
@@ -2423,7 +2433,7 @@ export default function OverviewPage() {
                       const isStlLocked = selectedLoanCategory === LOAN_CATEGORIES.STL && activeStlCount >= 3 && !hasStl1MonthRepayment;
                       const isSpecialLocked = selectedLoanCategory === LOAN_CATEGORIES.SPECIAL && !isCalamityDeclared;
 
-                      let categoryProducts = products.filter(p => getProductCategory(p.name) === selectedLoanCategory);
+                      let categoryProducts = products.filter(p => getProductCategory(p.name, p.category) === selectedLoanCategory);
 
                       // If State of Calamity is declared, guarantee Calamity Loan product exists under Special Loan category
                       if (selectedLoanCategory === LOAN_CATEGORIES.SPECIAL && isCalamityDeclared && !categoryProducts.some(p => p.name.toLowerCase().includes('calamity'))) {
@@ -2449,7 +2459,7 @@ export default function OverviewPage() {
                         <div className="space-y-4">
                           <div className="space-y-2">
                             <span className="text-xs font-bold text-neutral-600 dark:text-neutral-400 uppercase font-label">Select Loan Category:</span>
-                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                               {Object.entries(LOAN_CATEGORIES).map(([key, label]) => {
                                 const isActive = selectedLoanCategory === label;
                                 return (
@@ -2458,7 +2468,7 @@ export default function OverviewPage() {
                                     type="button"
                                     onClick={() => {
                                       setSelectedLoanCategory(label);
-                                      let filtered = products.filter(p => getProductCategory(p.name) === label);
+                                      let filtered = products.filter(p => getProductCategory(p.name, p.category) === label);
                                       if (label === LOAN_CATEGORIES.SPECIAL && isCalamityDeclared && !filtered.some(p => p.name.toLowerCase().includes('calamity'))) {
                                         filtered = [{
                                           id: 999999,
@@ -2496,6 +2506,8 @@ export default function OverviewPage() {
                                 <span>Policy Limit: <strong className="text-primary dark:text-secondary font-extrabold">1 active Regular Loan</strong> <span className="text-neutral-500 dark:text-neutral-400 font-medium">(Current: {activeRegularCount} / 1)</span></span>
                               ) : selectedLoanCategory === LOAN_CATEGORIES.STL ? (
                                 <span>Policy Limit: Up to <strong className="text-primary dark:text-secondary font-extrabold">3 active Short Term Loans (STLs)</strong> <span className="text-neutral-500 dark:text-neutral-400 font-medium">(Current: {activeStlCount} / 3)</span></span>
+                              ) : selectedLoanCategory === LOAN_CATEGORIES.PRODUCT ? (
+                                <span><strong className="text-primary dark:text-secondary font-extrabold">Product Loan</strong> finances cooperative store merchandise and product purchases.</span>
                               ) : (
                                 <span><strong className="text-primary dark:text-secondary font-extrabold">Special Loan (Calamity Loan)</strong> is available during a declared State of Calamity.</span>
                               )}
@@ -2590,7 +2602,8 @@ export default function OverviewPage() {
                                               .replace(/Short Term Loan\s*\(STL\)\s*-\s*/gi, '')
                                               .replace(/Short Term Loan\s*-\s*/gi, '')
                                               .replace(/Regular(?:\s+Loan)?\s*-\s*/gi, '')
-                                              .replace(/Special Loan\s*-\s*/gi, '')}
+                                              .replace(/Special Loan\s*-\s*/gi, '')
+                                              .replace(/Product Loan\s*-\s*/gi, '')}
                                           </span>
                                           {isCalamityProduct && (
                                             <span className={`text-[9px] font-extrabold px-2 py-0.5 rounded-full ${isCalamityDeclared
@@ -3664,9 +3677,10 @@ export default function OverviewPage() {
                       const amountLabel = minNum === maxNum
                         ? `₱${minNum.toLocaleString()} (Fixed)`
                         : `₱${minNum.toLocaleString()} - ₱${maxNum.toLocaleString()}`;
-                      const prodCategory = getProductCategory(prod.name);
+                      const prodCategory = getProductCategory(prod.name, prod.category);
                       const isSTL = prodCategory === LOAN_CATEGORIES.STL;
                       const isSpecial = prodCategory === LOAN_CATEGORIES.SPECIAL;
+                      const isProduct = prodCategory === LOAN_CATEGORIES.PRODUCT;
 
                       return (
                         <div
@@ -3680,9 +3694,11 @@ export default function OverviewPage() {
                                 ? 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20'
                                 : isSpecial
                                   ? 'bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20'
-                                  : 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary border border-primary/20 dark:border-secondary/20'
+                                  : isProduct
+                                    ? 'bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20'
+                                    : 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary border border-primary/20 dark:border-secondary/20'
                                 }`}>
-                                {isSTL ? 'Short Term Loan' : isSpecial ? 'Special Loan' : 'Regular Facility'}
+                                {isSTL ? 'Short Term Loan' : isSpecial ? 'Special Loan' : isProduct ? 'Product Loan' : 'Regular Facility'}
                               </span>
                               <span className="px-2.5 py-1 rounded-xl text-xs font-black bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary font-mono flex items-center gap-0.5 shadow-2xs">
                                 <Percent className="w-3.5 h-3.5" />
