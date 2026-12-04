@@ -199,6 +199,7 @@ export default function AccountingPage() {
   const [scPage, setScPage] = useState(1);
   const [scPageSize, setScPageSize] = useState(20);
   const [viewingScMember, setViewingScMember] = useState<any | null>(null);
+  const [scModalYear, setScModalYear] = useState<'all' | number>('all');
   const [exportingScExcel, setExportingScExcel] = useState(false);
 
   // Load members dropdown on mount (Admin/Manager only)
@@ -1785,6 +1786,7 @@ export default function AccountingPage() {
                               key={row.id}
                               onClick={() => {
                                 setSelectedMemberId(String(row.id));
+                                setScModalYear('all');
                                 setViewingScMember(row);
                               }}
                               className="hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer group"
@@ -1922,46 +1924,140 @@ export default function AccountingPage() {
                       </div>
 
                       <div className="p-6 overflow-y-auto space-y-5 flex-1">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                          <div className="p-3.5 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/50">
-                            <span className="text-[10px] uppercase font-bold text-neutral-500 block">Total Shared Capital</span>
-                            <span className="text-lg font-black font-mono text-emerald-600 dark:text-emerald-400">
-                              {formatCurrency(shareData?.balance ?? viewingScMember.total_shared_capital)}
-                            </span>
-                          </div>
-                          <div className="p-3.5 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/50">
-                            <span className="text-[10px] uppercase font-bold text-neutral-500 block">Average Shared Capital</span>
-                            <span className="text-lg font-black font-mono text-sky-600 dark:text-sky-400">
-                              {formatCurrency(viewingScMember.average_shared_capital)}
-                            </span>
-                          </div>
-                        </div>
+                        {(() => {
+                          const txYearsSet = new Set<number>([scYear]);
+                          for (const tx of postedTransactions) {
+                            if (tx.transaction_date) {
+                              const y = new Date(tx.transaction_date).getFullYear();
+                              if (!isNaN(y)) txYearsSet.add(y);
+                            }
+                          }
+                          const availableYears = Array.from(txYearsSet).sort((a, b) => b - a);
+                          const activeAvgYear = scModalYear === 'all' ? scYear : scModalYear;
 
-                        <div className="border border-outline-variant/60 rounded-2xl overflow-hidden">
-                          <div className="overflow-x-auto custom-scrollbar">
-                            <table className="w-full text-left border-collapse">
-                              <thead>
-                                <tr className="bg-surface-container-low dark:bg-surface-container border-b border-outline-variant/45">
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">#</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Transaction Date</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Invoice / Mode</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Amount</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Running Balance</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">Remarks / Source</th>
-                                  <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider text-right">Actions</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-outline-variant/35 font-body text-xs text-on-surface dark:text-white/95">
-                                {loading ? (
-                                  <tr>
-                                    <td colSpan={7} className="px-6 py-8 text-center text-neutral-500">Loading member subledger...</td>
-                                  </tr>
-                                ) : postedTransactions.length === 0 ? (
-                                  <tr>
-                                    <td colSpan={7} className="px-6 py-8 text-center text-neutral-500 italic">No share capital transactions recorded for this member.</td>
-                                  </tr>
-                                ) : (
-                                  postedTransactions.map((tx: any, idx: number) => (
+                          const chronological = [...postedTransactions].sort((a: any, b: any) => {
+                            const da = String(a.transaction_date || '').slice(0, 10);
+                            const db = String(b.transaction_date || '').slice(0, 10);
+                            if (da !== db) return da.localeCompare(db);
+                            return (Number(a.id) || 0) - (Number(b.id) || 0);
+                          });
+                          const yearStart = `${activeAvgYear}-01-01`;
+                          const yearEnd = `${activeAvgYear}-12-31`;
+                          const monthlyBalances = Array(12).fill(0);
+                          for (const tx of chronological) {
+                            const d = tx.transaction_date
+                              ? new Date(tx.transaction_date).toISOString().slice(0, 10)
+                              : '';
+                            if (!d || d > yearEnd) continue;
+                            const bal = parseFloat(tx.balance_after) || 0;
+                            if (d < yearStart) {
+                              for (let i = 0; i < 12; i++) monthlyBalances[i] = bal;
+                            } else {
+                              const mIdx = Number(d.slice(5, 7)) - 1;
+                              if (mIdx >= 0 && mIdx < 12) {
+                                for (let i = mIdx; i < 12; i++) monthlyBalances[i] = bal;
+                              }
+                            }
+                          }
+                          const computedAvg = Math.round((monthlyBalances.reduce((s, b) => s + b, 0) / 12) * 100) / 100;
+                          const yearEndBal = monthlyBalances[11];
+
+                          const filteredModalTxs =
+                            scModalYear === 'all'
+                              ? postedTransactions
+                              : postedTransactions.filter((tx: any) => {
+                                  if (!tx.transaction_date) return false;
+                                  return new Date(tx.transaction_date).getFullYear() === scModalYear;
+                                });
+
+                          return (
+                            <>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <div className="p-3.5 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/50">
+                                  <span className="text-[10px] uppercase font-bold text-neutral-500 block">
+                                    {scModalYear === 'all' ? 'Total Shared Capital' : `Ending Balance (${scModalYear})`}
+                                  </span>
+                                  <span className="text-lg font-black font-mono text-emerald-600 dark:text-emerald-400">
+                                    {formatCurrency(
+                                      scModalYear === 'all'
+                                        ? (shareData?.balance ?? viewingScMember.total_shared_capital)
+                                        : yearEndBal
+                                    )}
+                                  </span>
+                                </div>
+                                <div className="p-3.5 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/50">
+                                  <span className="text-[10px] uppercase font-bold text-neutral-500 block">
+                                    Average Shared Capital ({activeAvgYear})
+                                  </span>
+                                  <span className="text-lg font-black font-mono text-sky-600 dark:text-sky-400">
+                                    {formatCurrency(computedAvg)}
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Year Tabs */}
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setScModalYear('all')}
+                                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                    scModalYear === 'all'
+                                      ? 'bg-[#064e3b] text-white shadow-xs'
+                                      : 'bg-surface-container-low dark:bg-surface-container border border-outline-variant/60 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                  }`}
+                                >
+                                  All Years ({postedTransactions.length})
+                                </button>
+                                {availableYears.map((yr) => {
+                                  const count = postedTransactions.filter(
+                                    (tx: any) => tx.transaction_date && new Date(tx.transaction_date).getFullYear() === yr
+                                  ).length;
+                                  return (
+                                    <button
+                                      key={yr}
+                                      type="button"
+                                      onClick={() => setScModalYear(yr)}
+                                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                                        scModalYear === yr
+                                          ? 'bg-[#064e3b] text-white shadow-xs'
+                                          : 'bg-surface-container-low dark:bg-surface-container border border-outline-variant/60 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                      }`}
+                                    >
+                                      {yr} ({count})
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="border border-outline-variant/60 rounded-2xl overflow-hidden">
+                                <div className="overflow-x-auto custom-scrollbar">
+                                  <table className="w-full text-left border-collapse">
+                                    <thead>
+                                      <tr className="bg-surface-container-low dark:bg-surface-container border-b border-outline-variant/45">
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">#</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Transaction Date</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Invoice / Mode</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Amount</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Running Balance</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">Remarks / Source</th>
+                                        <th className="px-3 py-2.5 font-headline text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider text-right">Actions</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-outline-variant/35 font-body text-xs text-on-surface dark:text-white/95">
+                                      {loading ? (
+                                        <tr>
+                                          <td colSpan={7} className="px-6 py-8 text-center text-neutral-500">Loading member subledger...</td>
+                                        </tr>
+                                      ) : filteredModalTxs.length === 0 ? (
+                                        <tr>
+                                          <td colSpan={7} className="px-6 py-8 text-center text-neutral-500 italic">
+                                            {scModalYear === 'all'
+                                              ? 'No share capital transactions recorded for this member.'
+                                              : `No share capital transactions recorded in ${scModalYear}.`}
+                                          </td>
+                                        </tr>
+                                      ) : (
+                                        filteredModalTxs.map((tx: any, idx: number) => (
                                     <tr key={tx.id || idx} className="hover:bg-neutral/5 transition-colors">
                                       <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-400">{idx + 1}</td>
                                       <td className="px-3 py-2.5 font-mono text-[11px] whitespace-nowrap">
@@ -2035,6 +2131,9 @@ export default function AccountingPage() {
                             </table>
                           </div>
                         </div>
+                            </>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>,
