@@ -227,11 +227,29 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
   const coaCanonicalMap = new Map();
   const canonicalKey = (raw) => {
     let s = String(raw || '').trim().toLowerCase();
+    s = s.replace(/\s*&\s*/g, ' and ');
     s = s.replace(/^cib\s*[-–—]?\s*bdo\b/, 'cash in bank bdo');
     s = s.replace(/^cib\s*[-–—]?\s*mbtc\b/, 'cash in bank mbtc');
     s = s.replace(/^cib\s*[-–—]?\s*metro\s*bank\b/, 'cash in bank mbtc');
-    s = s.replace(/\bloans\s+receivable\b/g, 'loan receivable');
-    s = s.replace(/\bloans\s+payable\b/g, 'loan payable');
+    s = s.replace(/\ba\s*\/\s*r\b/g, 'account receivable');
+    s = s.replace(/\ba\s*\/\s*p\b/g, 'account payable');
+    s = s.replace(/\baccum\.?\s*depr\.?\b/g, 'accumulated depreciation');
+    s = s.replace(/\bcash\s+in\s+(?:coop(?:erative)?\s+)?federation\b/g, 'cash in coop federation');
+    s = s.replace(/\bpag\s*[-–—]?\s*ibig\b/g, 'pagibig');
+    s = s.replace(/\baccounts\b/g, 'account');
+    s = s.replace(/\bloans\b/g, 'loan');
+    s = s.replace(/\bfurnitures\b/g, 'furniture');
+    s = s.replace(/\bfixtures\b/g, 'fixture');
+    s = s.replace(/\bfixture\s+and\s+furniture\b/g, 'furniture and fixture');
+    s = s.replace(/\bdeposit\s+on\s+returnable\s+containers?\b/g, 'returnable container deposit');
+    s = s.replace(/\bequipments\b/g, 'equipment');
+    s = s.replace(/\bemployees\b/g, 'employee');
+    s = s.replace(/\bsupplies\b/g, 'supply');
+    s = s.replace(/\brepairs\b/g, 'repair');
+    s = s.replace(/\bmeetings\b/g, 'meeting');
+    s = s.replace(/\bseminars\b/g, 'seminar');
+    s = s.replace(/\btrainings\b/g, 'training');
+    s = s.replace(/\bsalaries\b/g, 'salary');
     s = s.replace(/\bexpenses\b/g, 'expense');
     s = s.replace(/\bfees\b/g, 'fee');
     s = s.replace(/\bshares\b/g, 'share');
@@ -593,11 +611,12 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
   // Build T-Accounts & General Ledger from Opening Baseline + General Journal lines
   const accountMap = new Map();
   const ensureAccount = (name, typeHint, normalHint) => {
-    const key = String(name || '').trim().toLowerCase();
+    const trimmedName = String(name || '').trim();
+    const key = canonicalKey(trimmedName) || trimmedName.toLowerCase();
     if (!accountMap.has(key)) {
-      const cls = inferAccountClassification(name, coaTypeMap);
+      const cls = inferAccountClassification(trimmedName, coaTypeMap);
       accountMap.set(key, {
-        account_name: String(name).trim(),
+        account_name: trimmedName,
         account_type: typeHint || cls.type,
         normal: normalHint || cls.normal,
         opening_balance: 0,

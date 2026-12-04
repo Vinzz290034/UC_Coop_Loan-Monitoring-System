@@ -57,7 +57,7 @@ export default function AccountingPage() {
   }, []);
 
   // Active Tab: 'savings' | 'share_capital' | 'fixed_deposits' | 'dividend'
-  const [activeTab, setActiveTab] = useState<'savings' | 'share_capital' | 'fixed_deposits' | 'dividend'>('savings');
+  const [activeTab, setActiveTab] = useState<'savings' | 'share_capital' | 'fixed_deposits' | 'dividend'>('share_capital');
 
   // Member selection
   const [members, setMembers] = useState<any[]>([]);
@@ -195,6 +195,7 @@ export default function AccountingPage() {
   const [scSearch, setScSearch] = useState('');
   const [scMembershipFilter, setScMembershipFilter] = useState('');
   const [scStatusFilter, setScStatusFilter] = useState('');
+  const [scSortOrder, setScSortOrder] = useState<'id' | 'name_asc' | 'name_desc'>('id');
   const [scYear, setScYear] = useState<number>(new Date().getFullYear());
   const [scPage, setScPage] = useState(1);
   const [scPageSize, setScPageSize] = useState(20);
@@ -272,7 +273,7 @@ export default function AccountingPage() {
 
   useEffect(() => {
     setScPage(1);
-  }, [scSearch, scMembershipFilter, scStatusFilter, scPageSize]);
+  }, [scSearch, scMembershipFilter, scStatusFilter, scSortOrder, scPageSize]);
 
   useEffect(() => {
     if (isAdminOrManager && activeTab === 'savings') {
@@ -898,31 +899,6 @@ export default function AccountingPage() {
       <div className="flex border-b border-outline-variant/50 overflow-x-auto">
         <button
           type="button"
-          onClick={() => {
-            setActiveTab('savings');
-            setViewingPassbookMember(null);
-          }}
-          className={`px-6 py-3 font-headline text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
-            activeTab === 'savings'
-              ? 'border-primary dark:border-secondary text-primary dark:text-secondary'
-              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-on-surface'
-          }`}
-        >
-          <WalletCards className="w-4 h-4" />
-          <span>Savings Account</span>
-          {isAdminOrManager && savingsSummary?.total_accounts !== undefined && (
-            <span className={`ml-1 px-2 py-0.5 text-[10px] rounded-full font-extrabold font-mono ${
-              activeTab === 'savings'
-                ? 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary'
-                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
-            }`}>
-              {savingsSummary.total_accounts} Accounts
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
           onClick={() => setActiveTab('share_capital')}
           className={`px-6 py-3 font-headline text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
             activeTab === 'share_capital'
@@ -945,6 +921,31 @@ export default function AccountingPage() {
         >
           <TrendingUp className="w-4 h-4" />
           <span>Dividend</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('savings');
+            setViewingPassbookMember(null);
+          }}
+          className={`px-6 py-3 font-headline text-sm font-bold border-b-2 transition-all whitespace-nowrap flex items-center gap-2 cursor-pointer ${
+            activeTab === 'savings'
+              ? 'border-primary dark:border-secondary text-primary dark:text-secondary'
+              : 'border-transparent text-neutral-600 dark:text-neutral-400 hover:text-on-surface'
+          }`}
+        >
+          <WalletCards className="w-4 h-4" />
+          <span>Savings Account</span>
+          {isAdminOrManager && savingsSummary?.total_accounts !== undefined && (
+            <span className={`ml-1 px-2 py-0.5 text-[10px] rounded-full font-extrabold font-mono ${
+              activeTab === 'savings'
+                ? 'bg-primary/10 text-primary dark:bg-secondary/15 dark:text-secondary'
+                : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
+            }`}>
+              {savingsSummary.total_accounts} Accounts
+            </span>
+          )}
         </button>
       </div>
 
@@ -1617,15 +1618,23 @@ export default function AccountingPage() {
           {/* TAB 1: SHARE CAPITAL LEDGER — ADMIN/STAFF ALL-MEMBERS VIEW */}
           {activeTab === 'share_capital' && isAdminOrManager && (() => {
             const q = scSearch.trim().toLowerCase();
-            const filteredRows = scSummaryRows.filter((r: any) => {
-              if (scMembershipFilter && String(r.membership_type || '') !== scMembershipFilter) return false;
-              if (scStatusFilter && String(r.status || '').toLowerCase() !== scStatusFilter) return false;
-              if (!q) return true;
-              const fullName = `${r.last_name || ''} ${r.first_name || ''} ${r.middle_name || ''}`.toLowerCase();
-              const revName = `${r.first_name || ''} ${r.last_name || ''}`.toLowerCase();
-              const memNo = String(r.member_no || '').toLowerCase();
-              return memNo.includes(q) || fullName.includes(q) || revName.includes(q);
-            });
+            const filteredRows = scSummaryRows
+              .filter((r: any) => {
+                if (scMembershipFilter && String(r.membership_type || '') !== scMembershipFilter) return false;
+                if (scStatusFilter && String(r.status || '').toLowerCase() !== scStatusFilter) return false;
+                if (!q) return true;
+                const fullName = `${r.last_name || ''} ${r.first_name || ''} ${r.middle_name || ''}`.toLowerCase();
+                const revName = `${r.first_name || ''} ${r.last_name || ''}`.toLowerCase();
+                const memNo = String(r.member_no || '').toLowerCase();
+                return memNo.includes(q) || fullName.includes(q) || revName.includes(q);
+              })
+              .sort((a: any, b: any) => {
+                if (scSortOrder === 'id') return 0;
+                const nameA = `${a.last_name || ''}, ${a.first_name || ''} ${a.middle_name || ''}`.trim();
+                const nameB = `${b.last_name || ''}, ${b.first_name || ''} ${b.middle_name || ''}`.trim();
+                const cmp = nameA.localeCompare(nameB, undefined, { sensitivity: 'base' });
+                return scSortOrder === 'name_asc' ? cmp : -cmp;
+              });
             const totalScPages = Math.max(1, Math.ceil(filteredRows.length / scPageSize));
             const safeScPage = Math.min(scPage, totalScPages);
             const paginatedRows = filteredRows.slice((safeScPage - 1) * scPageSize, safeScPage * scPageSize);
@@ -1683,6 +1692,16 @@ export default function AccountingPage() {
                     />
                   </div>
                   <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                    <AnimatedSelect
+                      value={scSortOrder}
+                      onChange={(val) => setScSortOrder(val as 'id' | 'name_asc' | 'name_desc')}
+                      className="min-w-[140px] py-2"
+                      options={[
+                        { value: 'id', label: 'Sort: Member ID' },
+                        { value: 'name_asc', label: 'Name: A – Z' },
+                        { value: 'name_desc', label: 'Name: Z – A' },
+                      ]}
+                    />
                     <AnimatedSelect
                       value={String(scYear)}
                       onChange={(val) => setScYear(Number(val))}
