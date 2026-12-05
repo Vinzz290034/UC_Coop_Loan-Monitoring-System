@@ -882,6 +882,21 @@ export const updateMember = async (req, res, next) => {
 
     const isVerifiedVal = is_verified !== undefined ? !!is_verified : undefined;
     const memberNoVal = member_no !== undefined ? (member_no?.trim() || null) : undefined;
+    if (memberNoVal) {
+      const dupCheck = await query(
+        'SELECT id, first_name, last_name FROM members WHERE member_no = $1 AND id != $2 LIMIT 1',
+        [memberNoVal, id]
+      );
+      if (dupCheck.rowCount > 0) {
+        const dup = dupCheck.rows[0];
+        return res.status(400).json({
+          success: false,
+          error: {
+            message: `Member ID "${memberNoVal}" is already assigned to ${dup.last_name}, ${dup.first_name}.`
+          }
+        });
+      }
+    }
     const rawJoinDate = join_date || created_at;
     let joinDateVal = null;
     if (rawJoinDate) {

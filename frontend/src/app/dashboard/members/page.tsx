@@ -102,18 +102,16 @@ function AnimatedSelect({
       >
         <span className="truncate">{activeLabel}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${
-            open ? 'rotate-180' : 'rotate-0'
-          }`}
+          className={`w-3.5 h-3.5 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${open ? 'rotate-180' : 'rotate-0'
+            }`}
         />
       </button>
 
       <div
-        className={`absolute left-0 right-0 mt-1 z-30 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out max-h-56 overflow-y-auto ${
-          open
+        className={`absolute left-0 right-0 mt-1 z-30 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out max-h-56 overflow-y-auto ${open
             ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
             : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
-        } ${menuClassName}`}
+          } ${menuClassName}`}
       >
         {options.map((opt) => {
           const selected = value === opt.value;
@@ -125,11 +123,10 @@ function AnimatedSelect({
                 onChange(opt.value);
                 setOpen(false);
               }}
-              className={`w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                selected
+              className={`w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${selected
                   ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary'
                   : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-              }`}
+                }`}
             >
               <span className="truncate">{opt.label}</span>
               {selected && <Check className="w-3 h-3 shrink-0" />}
@@ -739,9 +736,8 @@ function MembersPageContent() {
               <button
                 type="button"
                 onClick={() => setStatusFilter((prev) => (prev === 'active' ? '' : 'active'))}
-                className={`p-2.5 rounded-2xl bg-emerald-500/10 border text-left transition-all cursor-pointer ${
-                  statusFilter === 'active' ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-emerald-500/20 hover:border-emerald-500/40'
-                }`}
+                className={`p-2.5 rounded-2xl bg-emerald-500/10 border text-left transition-all cursor-pointer ${statusFilter === 'active' ? 'border-emerald-500 ring-2 ring-emerald-500/20' : 'border-emerald-500/20 hover:border-emerald-500/40'
+                  }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300 block">
                   Active
@@ -753,9 +749,8 @@ function MembersPageContent() {
               <button
                 type="button"
                 onClick={() => setStatusFilter((prev) => (prev === 'withdrawn' ? '' : 'withdrawn'))}
-                className={`p-2.5 rounded-2xl bg-amber-500/10 border text-left transition-all cursor-pointer ${
-                  statusFilter === 'withdrawn' ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-amber-500/20 hover:border-amber-500/40'
-                }`}
+                className={`p-2.5 rounded-2xl bg-amber-500/10 border text-left transition-all cursor-pointer ${statusFilter === 'withdrawn' ? 'border-amber-500 ring-2 ring-amber-500/20' : 'border-amber-500/20 hover:border-amber-500/40'
+                  }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300 block">
                   Withdrawn
@@ -767,9 +762,8 @@ function MembersPageContent() {
               <button
                 type="button"
                 onClick={() => setStatusFilter((prev) => (prev === 'dormant' ? '' : 'dormant'))}
-                className={`p-2.5 rounded-2xl bg-slate-500/10 border text-left transition-all cursor-pointer ${
-                  statusFilter === 'dormant' ? 'border-slate-500 ring-2 ring-slate-500/20' : 'border-slate-500/25 hover:border-slate-500/50'
-                }`}
+                className={`p-2.5 rounded-2xl bg-slate-500/10 border text-left transition-all cursor-pointer ${statusFilter === 'dormant' ? 'border-slate-500 ring-2 ring-slate-500/20' : 'border-slate-500/25 hover:border-slate-500/50'
+                  }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300 block">
                   Dormant
@@ -781,9 +775,8 @@ function MembersPageContent() {
               <button
                 type="button"
                 onClick={() => setStatusFilter((prev) => (prev === 'pending' ? '' : 'pending'))}
-                className={`p-2.5 rounded-2xl bg-orange-500/10 border text-left transition-all cursor-pointer ${
-                  statusFilter === 'pending' ? 'border-orange-500 ring-2 ring-orange-500/20' : 'border-orange-500/20 hover:border-orange-500/40'
-                }`}
+                className={`p-2.5 rounded-2xl bg-orange-500/10 border text-left transition-all cursor-pointer ${statusFilter === 'pending' ? 'border-orange-500 ring-2 ring-orange-500/20' : 'border-orange-500/20 hover:border-orange-500/40'
+                  }`}
               >
                 <span className="text-[10px] font-bold uppercase tracking-wider text-orange-700 dark:text-orange-300 block">
                   Pending Review
@@ -964,763 +957,770 @@ function MembersPageContent() {
                       </tr>
                     ) : (
                       displayedMembers.map((member) => {
-                      const isEditingName = editingCell?.memberId === member.id && editingCell?.field === 'name';
-                      const isEditingMembershipType = editingCell?.memberId === member.id && editingCell?.field === 'membership_type';
-                      const isEditingAge = editingCell?.memberId === member.id && editingCell?.field === 'age';
-                      const isEditingPhone = editingCell?.memberId === member.id && editingCell?.field === 'phone';
-                      const isEditingEmail = editingCell?.memberId === member.id && editingCell?.field === 'email';
-                      const isEditingStatus = editingCell?.memberId === member.id && editingCell?.field === 'status';
-                      const isEditingJoinDate = editingCell?.memberId === member.id && editingCell?.field === 'join_date';
+                        const isEditingName = editingCell?.memberId === member.id && editingCell?.field === 'name';
+                        const isEditingMembershipType = editingCell?.memberId === member.id && editingCell?.field === 'membership_type';
+                        const isEditingAge = editingCell?.memberId === member.id && editingCell?.field === 'age';
+                        const isEditingPhone = editingCell?.memberId === member.id && editingCell?.field === 'phone';
+                        const isEditingEmail = editingCell?.memberId === member.id && editingCell?.field === 'email';
+                        const isEditingStatus = editingCell?.memberId === member.id && editingCell?.field === 'status';
+                        const isEditingJoinDate = editingCell?.memberId === member.id && editingCell?.field === 'join_date';
 
-                      return (
-                        <tr key={member.id} className="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/40 transition-colors">
-                          {/* Member ID Cell */}
-                          <td className="px-5 py-3.5 whitespace-nowrap relative group">
-                            {editingCell?.memberId === member.id && editingCell?.field === 'member_no' ? (
-                              <div className="flex items-center gap-1.5 z-10 animate-pop">
-                                <input
-                                  type="text"
-                                  placeholder="e.g. 2026-41"
-                                  value={inlineData.member_no || ''}
-                                  onChange={(e) => setInlineData({ ...inlineData, member_no: e.target.value })}
-                                  className="px-2.5 py-1 text-xs font-mono font-bold border border-primary/40 rounded-xl bg-white dark:bg-neutral-800 text-on-surface dark:text-white outline-none focus:ring-1 focus:ring-primary"
-                                  autoFocus
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => handleSaveInline(member.id, 'member_no')}
-                                  disabled={inlineSaving}
-                                  className="p-1 rounded-lg bg-primary text-white dark:bg-secondary dark:text-neutral-950 font-bold hover:scale-105 transition-all shadow-xs"
-                                >
-                                  {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => setEditingCell(null)}
-                                  className="p-1 rounded-lg border border-outline-variant text-neutral-500 hover:text-on-surface"
-                                >
-                                  <X className="w-3.5 h-3.5" />
-                                </button>
-                              </div>
-                            ) : (
-                              <div className="inline-flex items-center gap-1.5">
-                                <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-primary/10 text-primary dark:bg-secondary/10 dark:text-secondary border border-primary/20 dark:border-secondary/20">
-                                  {member.member_no || 'N/A'}
-                                </span>
-                                {isAdminOrManager && (
-                                  <button
-                                    type="button"
-                                    onClick={(e) => handleEditClick(e, member.id, 'member_no', { member_no: member.member_no || '' })}
-                                    className="opacity-0 group-hover:opacity-100 p-1 text-neutral-400 hover:text-primary dark:hover:text-secondary transition-all"
-                                    title="Edit Member ID"
-                                  >
-                                    <Pencil className="w-3 h-3" />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Member Profile Cell (Name) */}
-                          <td className="px-5 py-3.5 relative group">
-                            {isEditingName ? (
-                              <div className="p-3 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10 animate-pop">
-                                <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Full Name</p>
-                                <div className="grid grid-cols-3 gap-2">
-                                  <input
-                                    type="text"
-                                    placeholder="First"
-                                    value={inlineData.first_name || ''}
-                                    onChange={(e) => setInlineData({ ...inlineData, first_name: e.target.value })}
-                                    className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Middle"
-                                    value={inlineData.middle_name || ''}
-                                    onChange={(e) => setInlineData({ ...inlineData, middle_name: e.target.value })}
-                                    className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                  />
-                                  <input
-                                    type="text"
-                                    placeholder="Last"
-                                    value={inlineData.last_name || ''}
-                                    onChange={(e) => setInlineData({ ...inlineData, last_name: e.target.value })}
-                                    className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                  />
-                                </div>
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center justify-end gap-2 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="px-2.5 py-1 text-xs text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg"
-                                  >
-                                    Cancel
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'name')}
-                                    className="px-3 py-1 bg-primary text-white text-xs font-bold rounded-lg flex items-center gap-1 hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                    Save
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() =>
-                                  handleTouchEnd(member.id, 'name', {
-                                    first_name: member.first_name,
-                                    last_name: member.last_name,
-                                    middle_name: member.middle_name || '',
-                                  })
-                                }
-                                className="flex items-center gap-3 cursor-pointer group/cell"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0 bg-primary/10 dark:bg-secondary/10 flex items-center justify-center border border-primary/20 dark:border-secondary/20 shadow-xs">
-                                  {member.profile_picture_url ? (
-                                    <img
-                                      src={getAvatarUrl(member.profile_picture_url) || ''}
-                                      alt={`${member.first_name} ${member.last_name}`}
-                                      className="w-full h-full object-cover"
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = 'none';
-                                        if (e.currentTarget.parentElement && !e.currentTarget.parentElement.querySelector('span')) {
-                                          const span = document.createElement('span');
-                                          span.className = 'font-bold text-xs text-primary dark:text-secondary';
-                                          span.innerText = `${member.first_name?.[0] || ''}${member.last_name?.[0] || ''}`;
-                                          e.currentTarget.parentElement.appendChild(span);
-                                        }
-                                      }}
+                        return (
+                          <tr key={member.id} className="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/40 transition-colors">
+                            {/* Member ID Cell */}
+                            <td className="px-5 py-3.5 whitespace-nowrap relative group">
+                              {editingCell?.memberId === member.id && editingCell?.field === 'member_no' ? (
+                                <div className="space-y-1 z-10 animate-pop">
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      placeholder="e.g. 2026-41"
+                                      value={inlineData.member_no || ''}
+                                      onChange={(e) => setInlineData({ ...inlineData, member_no: e.target.value })}
+                                      className="px-2.5 py-1 text-xs font-mono font-bold border border-primary/40 rounded-xl bg-white dark:bg-neutral-800 text-on-surface dark:text-white outline-none focus:ring-1 focus:ring-primary"
+                                      autoFocus
                                     />
-                                  ) : (
-                                    <span className="font-bold text-xs text-primary dark:text-secondary">
-                                      {member.first_name?.[0]}{member.last_name?.[0]}
-                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSaveInline(member.id, 'member_no')}
+                                      disabled={inlineSaving}
+                                      className="p-1 rounded-lg bg-primary text-white dark:bg-secondary dark:text-neutral-950 font-bold hover:scale-105 transition-all shadow-xs cursor-pointer disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setInlineError(null);
+                                        setEditingCell(null);
+                                      }}
+                                      className="p-1 rounded-lg border border-outline-variant text-neutral-500 hover:text-on-surface cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  {inlineError && (
+                                    <p className="text-[10px] text-rose-500 font-semibold whitespace-normal max-w-[240px]">
+                                      {inlineError}
+                                    </p>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <div className="font-semibold text-on-surface dark:text-white group-hover/cell:text-primary dark:group-hover/cell:text-secondary transition-colors whitespace-nowrap">
-                                    {member.last_name}, {member.first_name}{member.middle_name?.trim() ? ` ${member.middle_name.trim()[0].toUpperCase()}.` : ''}
+                              ) : (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span className="inline-flex items-center px-2.5 py-1 rounded-lg text-xs font-mono font-bold bg-primary/10 text-primary dark:bg-secondary/10 dark:text-secondary border border-primary/20 dark:border-secondary/20">
+                                    {member.member_no || 'N/A'}
+                                  </span>
+                                  {isAdminOrManager && (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => handleEditClick(e, member.id, 'member_no', { member_no: member.member_no || '' })}
+                                      className="opacity-0 group-hover:opacity-100 p-1 text-neutral-400 hover:text-primary dark:hover:text-secondary transition-all"
+                                      title="Edit Member ID"
+                                    >
+                                      <Pencil className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Member Profile Cell (Name) */}
+                            <td className="px-5 py-3.5 relative group">
+                              {isEditingName ? (
+                                <div className="p-3 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10 animate-pop">
+                                  <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Full Name</p>
+                                  <div className="grid grid-cols-3 gap-2">
+                                    <input
+                                      type="text"
+                                      placeholder="First"
+                                      value={inlineData.first_name || ''}
+                                      onChange={(e) => setInlineData({ ...inlineData, first_name: e.target.value })}
+                                      className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="Middle"
+                                      value={inlineData.middle_name || ''}
+                                      onChange={(e) => setInlineData({ ...inlineData, middle_name: e.target.value })}
+                                      className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                    />
+                                    <input
+                                      type="text"
+                                      placeholder="Last"
+                                      value={inlineData.last_name || ''}
+                                      onChange={(e) => setInlineData({ ...inlineData, last_name: e.target.value })}
+                                      className="px-2.5 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                    />
                                   </div>
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center justify-end gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="px-2.5 py-1 text-xs text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded-lg"
+                                    >
+                                      Cancel
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'name')}
+                                      className="px-3 py-1 bg-primary text-white text-xs font-bold rounded-lg flex items-center gap-1 hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3 h-3 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                      Save
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() =>
+                                    handleTouchEnd(member.id, 'name', {
+                                      first_name: member.first_name,
+                                      last_name: member.last_name,
+                                      middle_name: member.middle_name || '',
+                                    })
+                                  }
+                                  className="flex items-center gap-3 cursor-pointer group/cell"
+                                  title="Click member to view profile, or click pencil to edit"
+                                >
+                                  <div className="w-9 h-9 rounded-full overflow-hidden flex-shrink-0 bg-primary/10 dark:bg-secondary/10 flex items-center justify-center border border-primary/20 dark:border-secondary/20 shadow-xs">
+                                    {member.profile_picture_url ? (
+                                      <img
+                                        src={getAvatarUrl(member.profile_picture_url) || ''}
+                                        alt={`${member.first_name} ${member.last_name}`}
+                                        className="w-full h-full object-cover"
+                                        onError={(e) => {
+                                          e.currentTarget.style.display = 'none';
+                                          if (e.currentTarget.parentElement && !e.currentTarget.parentElement.querySelector('span')) {
+                                            const span = document.createElement('span');
+                                            span.className = 'font-bold text-xs text-primary dark:text-secondary';
+                                            span.innerText = `${member.first_name?.[0] || ''}${member.last_name?.[0] || ''}`;
+                                            e.currentTarget.parentElement.appendChild(span);
+                                          }
+                                        }}
+                                      />
+                                    ) : (
+                                      <span className="font-bold text-xs text-primary dark:text-secondary">
+                                        {member.first_name?.[0]}{member.last_name?.[0]}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5 min-w-0">
+                                    <div className="font-semibold text-on-surface dark:text-white group-hover/cell:text-primary dark:group-hover/cell:text-secondary transition-colors whitespace-nowrap">
+                                      {member.last_name}, {member.first_name}{member.middle_name?.trim() ? ` ${member.middle_name.trim()[0].toUpperCase()}.` : ''}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={(e) =>
+                                        handleEditClick(e, member.id, 'name', {
+                                          first_name: member.first_name,
+                                          last_name: member.last_name,
+                                          middle_name: member.middle_name || '',
+                                        })
+                                      }
+                                      className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100 flex-shrink-0"
+                                      title="Edit Name"
+                                      aria-label="Edit Name"
+                                    >
+                                      <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Membership Type Cell */}
+                            <td className="px-4 py-3.5 relative font-medium">
+                              {isEditingMembershipType ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[130px]">
+                                  <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Type</p>
+                                  <AnimatedSelect
+                                    value={inlineData.membership_type || member.membership_type || 'Regular'}
+                                    onChange={(val) => setInlineData({ ...inlineData, membership_type: val })}
+                                    options={[
+                                      { value: 'Regular', label: 'Regular' },
+                                      { value: 'Associate', label: 'Associate' },
+                                    ]}
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center justify-end gap-1 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'membership_type')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'membership_type', { membership_type: member.membership_type || 'Regular' })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5"
+                                  title="Click member to view profile, or click pencil to edit"
+                                >
+                                  <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${member.membership_type === 'Associate'
+                                    ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border-purple-200 dark:border-purple-800/50'
+                                    : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-200 dark:border-blue-800/50'
+                                    }`}>
+                                    {member.membership_type === 'Associate' ? 'Associate' : 'Regular'}
+                                  </span>
                                   <button
                                     type="button"
-                                    onClick={(e) =>
-                                      handleEditClick(e, member.id, 'name', {
-                                        first_name: member.first_name,
-                                        last_name: member.last_name,
-                                        middle_name: member.middle_name || '',
-                                      })
-                                    }
-                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100 flex-shrink-0"
-                                    title="Edit Name"
-                                    aria-label="Edit Name"
+                                    onClick={(e) => handleEditClick(e, member.id, 'membership_type', { membership_type: member.membership_type || 'Regular' })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Membership Type"
+                                    aria-label="Edit Membership Type"
                                   >
                                     <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
                                   </button>
                                 </div>
-                              </div>
-                            )}
-                          </td>
+                              )}
+                            </td>
 
-                          {/* Membership Type Cell */}
-                          <td className="px-4 py-3.5 relative font-medium">
-                            {isEditingMembershipType ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[130px]">
-                                <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Type</p>
-                                <AnimatedSelect
-                                  value={inlineData.membership_type || member.membership_type || 'Regular'}
-                                  onChange={(val) => setInlineData({ ...inlineData, membership_type: val })}
-                                  options={[
-                                    { value: 'Regular', label: 'Regular' },
-                                    { value: 'Associate', label: 'Associate' },
-                                  ]}
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center justify-end gap-1 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'membership_type')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
+                            {/* Age / DOB Cell */}
+                            <td className="px-4 py-3.5 font-medium text-center relative">
+                              {isEditingAge ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
+                                  <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Date of Birth</p>
+                                  <input
+                                    type="date"
+                                    max={new Date().toISOString().split('T')[0]}
+                                    value={inlineData.date_of_birth || (member.date_of_birth ? member.date_of_birth.split('T')[0] : '')}
+                                    onChange={(e) => setInlineData({ ...inlineData, date_of_birth: e.target.value })}
+                                    className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center justify-center gap-1 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'age')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
                                 </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'membership_type', { membership_type: member.membership_type || 'Regular' })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${member.membership_type === 'Associate'
-                                  ? 'bg-purple-50 text-purple-700 dark:bg-purple-950/40 dark:text-purple-300 border-purple-200 dark:border-purple-800/50'
-                                  : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border-blue-200 dark:border-blue-800/50'
-                                  }`}>
-                                  {member.membership_type === 'Associate' ? 'Associate' : 'Regular'}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'membership_type', { membership_type: member.membership_type || 'Regular' })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Membership Type"
-                                  aria-label="Edit Membership Type"
-                                >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Age / DOB Cell */}
-                          <td className="px-4 py-3.5 font-medium text-center relative">
-                            {isEditingAge ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
-                                <p className="text-[10px] uppercase font-bold text-primary dark:text-secondary">Edit Date of Birth</p>
-                                <input
-                                  type="date"
-                                  max={new Date().toISOString().split('T')[0]}
-                                  value={inlineData.date_of_birth || (member.date_of_birth ? member.date_of_birth.split('T')[0] : '')}
-                                  onChange={(e) => setInlineData({ ...inlineData, date_of_birth: e.target.value })}
-                                  className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center justify-center gap-1 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'age')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() =>
-                                  handleTouchEnd(member.id, 'age', {
-                                    date_of_birth: member.date_of_birth ? member.date_of_birth.split('T')[0] : '',
-                                    age: member.age || '',
-                                  })
-                                }
-                                className="cursor-pointer group/cell inline-flex items-center justify-center gap-1"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {member.age != null ? (
-                                  <span className="dark:bg-neutral-800 font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
-                                    {member.age} yrs
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) =>
-                                    handleEditClick(e, member.id, 'age', {
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() =>
+                                    handleTouchEnd(member.id, 'age', {
                                       date_of_birth: member.date_of_birth ? member.date_of_birth.split('T')[0] : '',
                                       age: member.age || '',
                                     })
                                   }
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Age / Date of Birth"
-                                  aria-label="Edit Age / Date of Birth"
+                                  className="cursor-pointer group/cell inline-flex items-center justify-center gap-1"
+                                  title="Click member to view profile, or click pencil to edit"
                                 >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Sex/Gender Cell */}
-                          <td className="px-4 py-3.5 hidden xl:table-cell relative font-medium">
-                            {editingCell?.memberId === member.id && editingCell?.field === 'gender' ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[130px]">
-                                <AnimatedSelect
-                                  value={inlineData.gender || member.gender || ''}
-                                  onChange={(val) => setInlineData({ ...inlineData, gender: val })}
-                                  placeholder="Select Gender"
-                                  options={[
-                                    { value: '', label: 'Select Gender' },
-                                    { value: 'Male', label: 'Male' },
-                                    { value: 'Female', label: 'Female' },
-                                  ]}
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center gap-1 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'gender')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'gender', { gender: member.gender || '' })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {member.gender ? (
-                                  <span className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800/60 font-semibold text-neutral-700 dark:text-neutral-300 text-[11px]">
-                                    {member.gender}
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'gender', { gender: member.gender || '' })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Gender"
-                                  aria-label="Edit Gender"
-                                >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Civil Status Cell */}
-                          <td className="px-4 py-3.5 hidden xl:table-cell relative font-medium">
-                            {editingCell?.memberId === member.id && editingCell?.field === 'civil_status' ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[135px]">
-                                <AnimatedSelect
-                                  value={inlineData.civil_status || member.civil_status || ''}
-                                  onChange={(val) => setInlineData({ ...inlineData, civil_status: val })}
-                                  placeholder="Select Status"
-                                  options={[
-                                    { value: '', label: 'Select Status' },
-                                    { value: 'Single', label: 'Single' },
-                                    { value: 'Married', label: 'Married' },
-                                    { value: 'Widowed', label: 'Widowed' },
-                                    { value: 'Separated', label: 'Separated' },
-                                    { value: 'Divorced', label: 'Divorced' },
-                                  ]}
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center gap-1 pt-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'civil_status')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'civil_status', { civil_status: member.civil_status || '' })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {member.civil_status ? (
-                                  <span className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800/60 font-semibold text-neutral-700 dark:text-neutral-300 text-[11px]">
-                                    {member.civil_status}
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'civil_status', { civil_status: member.civil_status || '' })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Civil Status"
-                                  aria-label="Edit Civil Status"
-                                >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Mobile Cell */}
-                          <td className="px-4 py-3.5 hidden lg:table-cell relative">
-                            {isEditingPhone ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
-                                <input
-                                  type="tel"
-                                  placeholder="09123456789"
-                                  value={inlineData.phone || ''}
-                                  onChange={(e) => setInlineData({ ...inlineData, phone: e.target.value })}
-                                  className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'phone')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'phone', { phone: member.phone || '' })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {member.phone ? (
-                                  <span className="flex items-center gap-1.5 font-mono text-[11px] text-neutral-700 dark:text-neutral-300">
-                                    <Phone className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-                                    {member.phone}
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'phone', { phone: member.phone || '' })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Phone Number"
-                                  aria-label="Edit Phone Number"
-                                >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Email Cell */}
-                          <td className="px-4 py-3.5 hidden md:table-cell relative">
-                            {isEditingEmail ? (
-                              <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
-                                <input
-                                  type="email"
-                                  placeholder="email@example.com"
-                                  value={inlineData.email || ''}
-                                  onChange={(e) => setInlineData({ ...inlineData, email: e.target.value })}
-                                  className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
-                                />
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'email')}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'email', { email: member.email || '' })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5 min-w-0"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {member.email ? (
-                                  <span className="flex items-center gap-1.5 text-[11px] text-neutral-700 dark:text-neutral-300 truncate">
-                                    <Mail className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-                                    <span className="truncate">{member.email}</span>
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
-                                )}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'email', { email: member.email || '' })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100 flex-shrink-0"
-                                  title="Edit Email Address"
-                                  aria-label="Edit Email Address"
-                                >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Status Cell */}
-                          <td className="px-4 py-3.5 relative">
-                            {isEditingStatus ? (
-                              <div ref={inlineStatusDropdownRef} className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative">
-                                <div className="relative">
-                                  <button
-                                    type="button"
-                                    aria-expanded={isInlineStatusOpen}
-                                    onClick={() => setIsInlineStatusOpen((prev) => !prev)}
-                                    className="w-full min-w-[145px] px-3 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-primary"
-                                  >
-                                    <span>
-                                      {({
-                                        pending: 'Pending Review',
-                                        approved: 'Approved',
-                                        disapproved: 'Disapproved',
-                                        active: 'Active',
-                                        dormant: 'Dormant',
-                                        withdrawn: 'Withdrawn',
-                                        suspended: 'Suspended',
-                                        inactive: 'Inactive',
-                                      } as Record<string, string>)[inlineData.status || member.status] || 'Active'}
+                                  {member.age != null ? (
+                                    <span className="dark:bg-neutral-800 font-mono text-[11px] font-semibold text-neutral-700 dark:text-neutral-300">
+                                      {member.age} yrs
                                     </span>
-                                    <ChevronDown
-                                      className={`w-3.5 h-3.5 text-primary dark:text-secondary transition-transform duration-200 ${
-                                        isInlineStatusOpen ? 'rotate-180' : 'rotate-0'
-                                      }`}
-                                    />
-                                  </button>
-
-                                  <div
-                                    className={`absolute left-0 right-0 mt-1 z-30 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${
-                                      isInlineStatusOpen
-                                        ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-                                        : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
-                                    }`}
+                                  ) : (
+                                    <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) =>
+                                      handleEditClick(e, member.id, 'age', {
+                                        date_of_birth: member.date_of_birth ? member.date_of_birth.split('T')[0] : '',
+                                        age: member.age || '',
+                                      })
+                                    }
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Age / Date of Birth"
+                                    aria-label="Edit Age / Date of Birth"
                                   >
-                                    {[
-                                      { value: 'pending', label: 'Pending Review' },
-                                      { value: 'disapproved', label: 'Disapproved' },
-                                      { value: 'active', label: 'Active' },
-                                      { value: 'dormant', label: 'Dormant' },
-                                      { value: 'withdrawn', label: 'Withdrawn' },
-                                    ].map((opt) => {
-                                      const currentVal = inlineData.status || member.status;
-                                      const selected = currentVal === opt.value;
-                                      return (
-                                        <button
-                                          key={opt.value}
-                                          type="button"
-                                          onClick={() => {
-                                            setInlineData({ ...inlineData, status: opt.value });
-                                            setIsInlineStatusOpen(false);
-                                          }}
-                                          className={`w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                                            selected
-                                              ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary'
-                                              : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                                          }`}
-                                        >
-                                          <span>{opt.label}</span>
-                                          {selected && <Check className="w-3 h-3 shrink-0" />}
-                                        </button>
-                                      );
-                                    })}
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Sex/Gender Cell */}
+                            <td className="px-4 py-3.5 hidden xl:table-cell relative font-medium">
+                              {editingCell?.memberId === member.id && editingCell?.field === 'gender' ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[130px]">
+                                  <AnimatedSelect
+                                    value={inlineData.gender || member.gender || ''}
+                                    onChange={(val) => setInlineData({ ...inlineData, gender: val })}
+                                    placeholder="Select Gender"
+                                    options={[
+                                      { value: '', label: 'Select Gender' },
+                                      { value: 'Male', label: 'Male' },
+                                      { value: 'Female', label: 'Female' },
+                                    ]}
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center gap-1 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'gender')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
                                   </div>
                                 </div>
-                                {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
-                                <div className="flex items-center gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      setIsInlineStatusOpen(false);
-                                      setEditingCell(null);
-                                    }}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => {
-                                      setIsInlineStatusOpen(false);
-                                      handleSaveInline(member.id, 'status');
-                                    }}
-                                    className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
-                                  >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                </div>
-                              </div>
-                            ) : (
-                              <div
-                                onClick={() => handleCellSingleClick(member.id)}
-                                onTouchStart={handleTouchStart}
-                                onTouchEnd={() => handleTouchEnd(member.id, 'status', { status: member.status })}
-                                className="cursor-pointer group/cell flex items-center gap-1.5"
-                                title="Click member to view profile, or click pencil to edit"
-                              >
-                                {getStatusBadge(member.status)}
-                                <button
-                                  type="button"
-                                  onClick={(e) => handleEditClick(e, member.id, 'status', { status: member.status })}
-                                  className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
-                                  title="Edit Status"
-                                  aria-label="Edit Status"
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'gender', { gender: member.gender || '' })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5"
+                                  title="Click member to view profile, or click pencil to edit"
                                 >
-                                  <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
-
-                          {/* Join Date Cell */}
-                          <td className="px-4 py-3.5 hidden sm:table-cell whitespace-nowrap relative group">
-                            {isEditingJoinDate ? (
-                              <div
-                                className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <input
-                                  type="date"
-                                  value={inlineData.join_date || ''}
-                                  onChange={(e) => setInlineData({ ...inlineData, join_date: e.target.value })}
-                                  className="px-2 py-1 text-xs rounded-lg border border-outline-variant bg-transparent text-on-surface dark:text-white outline-none focus:border-primary"
-                                />
-                                {inlineError && (
-                                  <p className="text-[10px] text-rose-500 font-semibold">{inlineError}</p>
-                                )}
-                                <div className="flex items-center justify-end gap-1">
+                                  {member.gender ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800/60 font-semibold text-neutral-700 dark:text-neutral-300 text-[11px]">
+                                      {member.gender}
+                                    </span>
+                                  ) : (
+                                    <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
+                                  )}
                                   <button
                                     type="button"
-                                    disabled={inlineSaving}
-                                    onClick={() => handleSaveInline(member.id, 'join_date')}
-                                    className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded cursor-pointer disabled:opacity-50"
-                                    title="Save Join Date"
+                                    onClick={(e) => handleEditClick(e, member.id, 'gender', { gender: member.gender || '' })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Gender"
+                                    aria-label="Edit Gender"
                                   >
-                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingCell(null)}
-                                    className="p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded cursor-pointer"
-                                    title="Cancel"
-                                  >
-                                    <X className="w-3.5 h-3.5" />
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
                                   </button>
                                 </div>
-                              </div>
-                            ) : (
-                              <div className="flex items-center gap-1.5">
-                                <span className="flex items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
-                                  <Calendar className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-                                  {new Date(member.created_at).toLocaleDateString()}
-                                </span>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    const d = member.created_at ? new Date(member.created_at) : new Date();
-                                    const isoDate = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : '';
-                                    handleEditClick(e, member.id, 'join_date', { join_date: isoDate });
-                                  }}
-                                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-primary/10 text-neutral-400 hover:text-primary transition-all cursor-pointer"
-                                  title="Edit Join Date"
-                                >
-                                  <Pencil className="w-3 h-3" />
-                                </button>
-                              </div>
-                            )}
-                          </td>
+                              )}
+                            </td>
 
-                          {/* Actions Cell */}
-                          <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-2">
-                            {member.status === 'pending' && (
-                              <>
-                                <button
-                                  onClick={async () => {
-                                    try {
-                                      await api.patch(`/members/${member.id}/approval`, { status: 'approved' });
-                                      setToastMessage(`Member ${member.first_name} ${member.last_name} profile approved.`);
-                                      fetchMembers();
-                                    } catch (err: any) {
-                                      alert(err.response?.data?.error?.message || 'Failed to approve profile.');
-                                    }
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition-all border border-emerald-500/20"
-                                  title="Approve Member Profile"
+                            {/* Civil Status Cell */}
+                            <td className="px-4 py-3.5 hidden xl:table-cell relative font-medium">
+                              {editingCell?.memberId === member.id && editingCell?.field === 'civil_status' ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative min-w-[135px]">
+                                  <AnimatedSelect
+                                    value={inlineData.civil_status || member.civil_status || ''}
+                                    onChange={(val) => setInlineData({ ...inlineData, civil_status: val })}
+                                    placeholder="Select Status"
+                                    options={[
+                                      { value: '', label: 'Select Status' },
+                                      { value: 'Single', label: 'Single' },
+                                      { value: 'Married', label: 'Married' },
+                                      { value: 'Widowed', label: 'Widowed' },
+                                      { value: 'Separated', label: 'Separated' },
+                                      { value: 'Divorced', label: 'Divorced' },
+                                    ]}
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center gap-1 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'civil_status')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'civil_status', { civil_status: member.civil_status || '' })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5"
+                                  title="Click member to view profile, or click pencil to edit"
                                 >
-                                  <Check className="w-3.5 h-3.5" />
-                                  Approve
-                                </button>
-                                <button
-                                  onClick={async () => {
-                                    try {
-                                      await api.patch(`/members/${member.id}/approval`, { status: 'disapproved' });
-                                      setToastMessage(`Member ${member.first_name} ${member.last_name} profile disapproved.`);
-                                      fetchMembers();
-                                    } catch (err: any) {
-                                      alert(err.response?.data?.error?.message || 'Failed to disapprove profile.');
-                                    }
-                                  }}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-bold transition-all border border-red-500/20"
-                                  title="Disapprove Member Profile"
+                                  {member.civil_status ? (
+                                    <span className="px-2 py-0.5 rounded-md bg-neutral-100 dark:bg-neutral-800/60 font-semibold text-neutral-700 dark:text-neutral-300 text-[11px]">
+                                      {member.civil_status}
+                                    </span>
+                                  ) : (
+                                    <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEditClick(e, member.id, 'civil_status', { civil_status: member.civil_status || '' })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Civil Status"
+                                    aria-label="Edit Civil Status"
+                                  >
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Mobile Cell */}
+                            <td className="px-4 py-3.5 hidden lg:table-cell relative">
+                              {isEditingPhone ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
+                                  <input
+                                    type="tel"
+                                    placeholder="09123456789"
+                                    value={inlineData.phone || ''}
+                                    onChange={(e) => setInlineData({ ...inlineData, phone: e.target.value })}
+                                    className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'phone')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'phone', { phone: member.phone || '' })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5"
+                                  title="Click member to view profile, or click pencil to edit"
                                 >
-                                  <X className="w-3.5 h-3.5" />
-                                  Reject
-                                </button>
-                              </>
-                            )}
-                            <Link
-                              href={`/dashboard/members/${member.id}`}
-                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 dark:bg-secondary/10 dark:hover:bg-secondary/20 text-primary dark:text-secondary text-xs font-bold transition-all active:scale-95 shadow-2xs"
-                            >
-                              <Eye className="w-3.5 h-3.5" />
-                              View Profile
-                            </Link>
-                          </td>
-                        </tr>
-                      );
-                    }))}
+                                  {member.phone ? (
+                                    <span className="flex items-center gap-1.5 font-mono text-[11px] text-neutral-700 dark:text-neutral-300">
+                                      <Phone className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+                                      {member.phone}
+                                    </span>
+                                  ) : (
+                                    <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEditClick(e, member.id, 'phone', { phone: member.phone || '' })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Phone Number"
+                                    aria-label="Edit Phone Number"
+                                  >
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Email Cell */}
+                            <td className="px-4 py-3.5 hidden md:table-cell relative">
+                              {isEditingEmail ? (
+                                <div className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-10">
+                                  <input
+                                    type="email"
+                                    placeholder="email@example.com"
+                                    value={inlineData.email || ''}
+                                    onChange={(e) => setInlineData({ ...inlineData, email: e.target.value })}
+                                    className="px-2.5 py-1 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white"
+                                  />
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'email')}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'email', { email: member.email || '' })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5 min-w-0"
+                                  title="Click member to view profile, or click pencil to edit"
+                                >
+                                  {member.email ? (
+                                    <span className="flex items-center gap-1.5 text-[11px] text-neutral-700 dark:text-neutral-300 truncate">
+                                      <Mail className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+                                      <span className="truncate">{member.email}</span>
+                                    </span>
+                                  ) : (
+                                    <span className="text-neutral-400 font-mono text-[11px]">N/A</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEditClick(e, member.id, 'email', { email: member.email || '' })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100 flex-shrink-0"
+                                    title="Edit Email Address"
+                                    aria-label="Edit Email Address"
+                                  >
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Status Cell */}
+                            <td className="px-4 py-3.5 relative">
+                              {isEditingStatus ? (
+                                <div ref={inlineStatusDropdownRef} className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative">
+                                  <div className="relative">
+                                    <button
+                                      type="button"
+                                      aria-expanded={isInlineStatusOpen}
+                                      onClick={() => setIsInlineStatusOpen((prev) => !prev)}
+                                      className="w-full min-w-[145px] px-3 py-1.5 text-xs border border-outline-variant/60 rounded-xl bg-neutral-50 dark:bg-neutral-800 text-on-surface dark:text-white font-semibold flex items-center justify-between gap-2 cursor-pointer transition-all focus:outline-none focus:ring-1 focus:ring-primary"
+                                    >
+                                      <span>
+                                        {({
+                                          pending: 'Pending Review',
+                                          approved: 'Approved',
+                                          disapproved: 'Disapproved',
+                                          active: 'Active',
+                                          dormant: 'Dormant',
+                                          withdrawn: 'Withdrawn',
+                                          suspended: 'Suspended',
+                                          inactive: 'Inactive',
+                                        } as Record<string, string>)[inlineData.status || member.status] || 'Active'}
+                                      </span>
+                                      <ChevronDown
+                                        className={`w-3.5 h-3.5 text-primary dark:text-secondary transition-transform duration-200 ${isInlineStatusOpen ? 'rotate-180' : 'rotate-0'
+                                          }`}
+                                      />
+                                    </button>
+
+                                    <div
+                                      className={`absolute left-0 right-0 mt-1 z-30 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${isInlineStatusOpen
+                                          ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
+                                          : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
+                                        }`}
+                                    >
+                                      {[
+                                        { value: 'pending', label: 'Pending Review' },
+                                        { value: 'disapproved', label: 'Disapproved' },
+                                        { value: 'active', label: 'Active' },
+                                        { value: 'dormant', label: 'Dormant' },
+                                        { value: 'withdrawn', label: 'Withdrawn' },
+                                      ].map((opt) => {
+                                        const currentVal = inlineData.status || member.status;
+                                        const selected = currentVal === opt.value;
+                                        return (
+                                          <button
+                                            key={opt.value}
+                                            type="button"
+                                            onClick={() => {
+                                              setInlineData({ ...inlineData, status: opt.value });
+                                              setIsInlineStatusOpen(false);
+                                            }}
+                                            className={`w-full px-3 py-1.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${selected
+                                                ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary'
+                                                : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                                              }`}
+                                          >
+                                            <span>{opt.label}</span>
+                                            {selected && <Check className="w-3 h-3 shrink-0" />}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+                                  </div>
+                                  {inlineError && <p className="text-[10px] text-tertiary font-semibold">{inlineError}</p>}
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setIsInlineStatusOpen(false);
+                                        setEditingCell(null);
+                                      }}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 rounded"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => {
+                                        setIsInlineStatusOpen(false);
+                                        handleSaveInline(member.id, 'status');
+                                      }}
+                                      className="p-1 bg-primary text-white rounded hover:opacity-90 disabled:opacity-50"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div
+                                  onClick={() => handleCellSingleClick(member.id)}
+                                  onTouchStart={handleTouchStart}
+                                  onTouchEnd={() => handleTouchEnd(member.id, 'status', { status: member.status })}
+                                  className="cursor-pointer group/cell flex items-center gap-1.5"
+                                  title="Click member to view profile, or click pencil to edit"
+                                >
+                                  {getStatusBadge(member.status)}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => handleEditClick(e, member.id, 'status', { status: member.status })}
+                                    className="p-1 rounded-md hover:bg-primary/10 dark:hover:bg-secondary/10 opacity-0 group-hover/cell:opacity-100 transition-all focus:opacity-100"
+                                    title="Edit Status"
+                                    aria-label="Edit Status"
+                                  >
+                                    <Pencil className="w-3 h-3 text-neutral-500 hover:text-primary dark:hover:text-secondary" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Join Date Cell */}
+                            <td className="px-4 py-3.5 hidden sm:table-cell whitespace-nowrap relative group">
+                              {isEditingJoinDate ? (
+                                <div
+                                  className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <input
+                                    type="date"
+                                    value={inlineData.join_date || ''}
+                                    onChange={(e) => setInlineData({ ...inlineData, join_date: e.target.value })}
+                                    className="px-2 py-1 text-xs rounded-lg border border-outline-variant bg-transparent text-on-surface dark:text-white outline-none focus:border-primary"
+                                  />
+                                  {inlineError && (
+                                    <p className="text-[10px] text-rose-500 font-semibold">{inlineError}</p>
+                                  )}
+                                  <div className="flex items-center justify-end gap-1">
+                                    <button
+                                      type="button"
+                                      disabled={inlineSaving}
+                                      onClick={() => handleSaveInline(member.id, 'join_date')}
+                                      className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded cursor-pointer disabled:opacity-50"
+                                      title="Save Join Date"
+                                    >
+                                      {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditingCell(null)}
+                                      className="p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded cursor-pointer"
+                                      title="Cancel"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="flex items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                                    <Calendar className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+                                    {new Date(member.created_at).toLocaleDateString('en-US', { month: '2-digit', day: '2-digit', year: 'numeric' })}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      const d = member.created_at ? new Date(member.created_at) : new Date();
+                                      const isoDate = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : '';
+                                      handleEditClick(e, member.id, 'join_date', { join_date: isoDate });
+                                    }}
+                                    className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-primary/10 text-neutral-400 hover:text-primary transition-all cursor-pointer"
+                                    title="Edit Join Date"
+                                  >
+                                    <Pencil className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Actions Cell */}
+                            <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-2">
+                              {member.status === 'pending' && (
+                                <>
+                                  <button
+                                    onClick={async () => {
+                                      try {
+                                        await api.patch(`/members/${member.id}/approval`, { status: 'approved' });
+                                        setToastMessage(`Member ${member.first_name} ${member.last_name} profile approved.`);
+                                        fetchMembers();
+                                      } catch (err: any) {
+                                        alert(err.response?.data?.error?.message || 'Failed to approve profile.');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs font-bold transition-all border border-emerald-500/20"
+                                    title="Approve Member Profile"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    Approve
+                                  </button>
+                                  <button
+                                    onClick={async () => {
+                                      try {
+                                        await api.patch(`/members/${member.id}/approval`, { status: 'disapproved' });
+                                        setToastMessage(`Member ${member.first_name} ${member.last_name} profile disapproved.`);
+                                        fetchMembers();
+                                      } catch (err: any) {
+                                        alert(err.response?.data?.error?.message || 'Failed to disapprove profile.');
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 text-xs font-bold transition-all border border-red-500/20"
+                                    title="Disapprove Member Profile"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    Reject
+                                  </button>
+                                </>
+                              )}
+                              <Link
+                                href={`/dashboard/members/${member.id}`}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary/10 hover:bg-primary/20 dark:bg-secondary/10 dark:hover:bg-secondary/20 text-primary dark:text-secondary text-xs font-bold transition-all active:scale-95 shadow-2xs"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                                View Profile
+                              </Link>
+                            </td>
+                          </tr>
+                        );
+                      }))}
                   </tbody>
                 </table>
               </div>
@@ -1898,18 +1898,16 @@ function MembersPageContent() {
                           : 'Associate Member (Non-Voting / Restricted)'}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${
-                          isMembershipTypeOpen ? 'rotate-180' : 'rotate-0'
-                        }`}
+                        className={`w-4 h-4 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${isMembershipTypeOpen ? 'rotate-180' : 'rotate-0'
+                          }`}
                       />
                     </button>
 
                     <div
-                      className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${
-                        isMembershipTypeOpen
+                      className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out ${isMembershipTypeOpen
                           ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
                           : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
-                      }`}
+                        }`}
                     >
                       {[
                         { value: 'Regular' as const, label: 'Regular Member (Full Rights & Loans)' },
@@ -1924,11 +1922,10 @@ function MembersPageContent() {
                               setMembershipTypeInput(opt.value);
                               setIsMembershipTypeOpen(false);
                             }}
-                            className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              selected
+                            className={`w-full px-3.5 py-2.5 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${selected
                                 ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary'
                                 : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                            }`}
+                              }`}
                           >
                             <span>{opt.label}</span>
                             {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -1963,18 +1960,16 @@ function MembersPageContent() {
                         } as Record<string, string>)[memberStatus] || 'Active'}
                       </span>
                       <ChevronDown
-                        className={`w-4 h-4 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${
-                          isInitialStatusOpen ? 'rotate-180' : 'rotate-0'
-                        }`}
+                        className={`w-4 h-4 text-primary dark:text-secondary shrink-0 transition-transform duration-200 ${isInitialStatusOpen ? 'rotate-180' : 'rotate-0'
+                          }`}
                       />
                     </button>
 
                     <div
-                      className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out max-h-56 overflow-y-auto ${
-                        isInitialStatusOpen
+                      className={`absolute left-0 right-0 mt-1.5 z-30 rounded-xl border border-outline-variant bg-white dark:bg-neutral-900 shadow-lg overflow-hidden origin-top transition-all duration-200 ease-out max-h-56 overflow-y-auto ${isInitialStatusOpen
                           ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
                           : 'opacity-0 scale-95 -translate-y-1.5 pointer-events-none'
-                      }`}
+                        }`}
                     >
                       {[
                         { value: 'pending', label: 'Pending Review' },
@@ -1992,11 +1987,10 @@ function MembersPageContent() {
                               setMemberStatus(opt.value);
                               setIsInitialStatusOpen(false);
                             }}
-                            className={`w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                              selected
+                            className={`w-full px-3.5 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 transition-colors cursor-pointer ${selected
                                 ? 'bg-primary/10 dark:bg-secondary/15 text-primary dark:text-secondary'
                                 : 'text-on-surface dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
-                            }`}
+                              }`}
                           >
                             <span>{opt.label}</span>
                             {selected && <Check className="w-3.5 h-3.5 shrink-0" />}
@@ -2073,6 +2067,11 @@ function MembersPageContent() {
                   {shiftConfirmModal.affectedCount > 1 && ` ... ${shiftConfirmModal.lastFrom} → ${shiftConfirmModal.lastTo}`}
                 </div>
               </div>
+              {inlineError && (
+                <div className="p-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-[11px] font-semibold">
+                  {inlineError}
+                </div>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
