@@ -251,6 +251,17 @@ function MembersPageContent() {
   const [inlineSaving, setInlineSaving] = useState(false);
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [shiftConfirmModal, setShiftConfirmModal] = useState<{
+    memberId: number | string;
+    memberName: string;
+    oldMemberNo: string;
+    newMemberNo: string;
+    affectedCount: number;
+    firstFrom: string;
+    firstTo: string;
+    lastFrom: string;
+    lastTo: string;
+  } | null>(null);
 
   // References for single vs double click & touch interactions
   const clickTimeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -283,12 +294,14 @@ function MembersPageContent() {
     }
   };
 
-  const handleSaveInline = async (memberId: number | string, field: string) => {
+  const handleSaveInline = async (memberId: number | string, field: string, shiftMode?: 'only' | 'shift') => {
     try {
       setInlineSaving(true);
       setInlineError(null);
 
       let updatedFields: any = {};
+      let didShift = false;
+      let shiftedCount = 0;
       if (field === 'status') {
         const patchRes = await api.patch(`/members/${memberId}/status`, {
           status: inlineData.status,
@@ -342,7 +355,51 @@ function MembersPageContent() {
         } else if (field === 'phone') {
           payload.phone = inlineData.phone ? inlineData.phone.trim() : undefined;
         } else if (field === 'member_no') {
-          payload.member_no = inlineData.member_no ? inlineData.member_no.trim() : undefined;
+          const nextMemberNo = inlineData.member_no ? inlineData.member_no.trim() : '';
+          if (shiftMode === undefined && targetMember.member_no && nextMemberNo && targetMember.member_no.trim() !== nextMemberNo) {
+            const oldMatch = targetMember.member_no.trim().match(/^(\d{4})-(\d+)$/);
+            if (oldMatch) {
+              const [, yearPrefix, oldSeqStr] = oldMatch;
+              const oldSeq = parseInt(oldSeqStr, 10);
+              const following = members
+                .filter((m) => {
+                  if (m.id === memberId || !m.member_no) return false;
+                  const mm = m.member_no.trim().match(/^(\d{4})-(\d+)$/);
+                  return mm && mm[1] === yearPrefix && parseInt(mm[2], 10) > oldSeq;
+                })
+                .sort((a, b) => {
+                  const sa = parseInt(a.member_no!.trim().split('-')[1], 10);
+                  const sb = parseInt(b.member_no!.trim().split('-')[1], 10);
+                  return sa - sb;
+                });
+
+              if (following.length > 0) {
+                const formatPrev = (no: string) => {
+                  const mm = no.trim().match(/^(\d{4})-(\d+)$/);
+                  if (!mm) return no;
+                  const nextSeq = Math.max(1, parseInt(mm[2], 10) - 1);
+                  return `${mm[1]}-${String(nextSeq).padStart(mm[2].length, '0')}`;
+                };
+                setShiftConfirmModal({
+                  memberId,
+                  memberName: `${targetMember.last_name}, ${targetMember.first_name}`,
+                  oldMemberNo: targetMember.member_no.trim(),
+                  newMemberNo: nextMemberNo,
+                  affectedCount: following.length,
+                  firstFrom: following[0].member_no!.trim(),
+                  firstTo: formatPrev(following[0].member_no!),
+                  lastFrom: following[following.length - 1].member_no!.trim(),
+                  lastTo: formatPrev(following[following.length - 1].member_no!),
+                });
+                setInlineSaving(false);
+                return;
+              }
+            }
+          }
+          payload.member_no = nextMemberNo || undefined;
+          if (shiftMode === 'shift') {
+            payload.shift_following_ids = true;
+          }
         } else if (field === 'join_date') {
           if (!inlineData.join_date) {
             setInlineError('Please select a valid join date.');
@@ -361,14 +418,27 @@ function MembersPageContent() {
 
         const putRes = await api.put(`/members/${memberId}`, payload);
         updatedFields = putRes.data.data;
+        if (shiftMode === 'shift') {
+          didShift = true;
+          shiftedCount = Number(putRes.data.shifted_count) || 0;
+        }
       }
 
-      setMembers((prev) =>
-        prev.map((m) => (m.id === memberId ? { ...m, ...updatedFields } : m))
-      );
+      if (didShift) {
+        await fetchMembers();
+      } else {
+        setMembers((prev) =>
+          prev.map((m) => (m.id === memberId ? { ...m, ...updatedFields } : m))
+        );
+      }
 
       setEditingCell(null);
-      setToastMessage('Member updated successfully!');
+      setShiftConfirmModal(null);
+      setToastMessage(
+        didShift
+          ? `Member ID updated and ${shiftedCount} following Member ID(s) shifted backward!`
+          : 'Member updated successfully!'
+      );
       setTimeout(() => setToastMessage(null), 3500);
     } catch (err: any) {
       console.error('Inline save error:', err);
@@ -1954,6 +2024,82 @@ function MembersPageContent() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirmation Modal for Shifting Following Member IDs Backward */}
+      {shiftConfirmModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs animate-modal-backdrop">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-surface-container-low border border-outline-variant/60 shadow-2xl p-6 space-y-4 animate-modal-pop">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-on-surface dark:text-white">
+                    Shift Following Member IDs Backward?
+                  </h3>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                    {shiftConfirmModal.memberName}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShiftConfirmModal(null)}
+                className="p-1.5 rounded-full hover:bg-neutral/10 text-neutral-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="text-xs text-neutral-600 dark:text-neutral-300 space-y-2 leading-relaxed">
+              <p>
+                Changing Member ID from{' '}
+                <span className="font-mono font-bold text-on-surface dark:text-white">{shiftConfirmModal.oldMemberNo}</span>{' '}
+                to{' '}
+                <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{shiftConfirmModal.newMemberNo}</span>{' '}
+                will leave a gap in the sequence.
+              </p>
+              <div className="p-3 rounded-2xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/50 text-[11px] space-y-1">
+                <div className="font-bold text-on-surface dark:text-white">
+                  {shiftConfirmModal.affectedCount} following Member ID(s) can move backward by 1:
+                </div>
+                <div className="font-mono text-neutral-500 dark:text-neutral-400">
+                  {shiftConfirmModal.firstFrom} → {shiftConfirmModal.firstTo}
+                  {shiftConfirmModal.affectedCount > 1 && ` ... ${shiftConfirmModal.lastFrom} → ${shiftConfirmModal.lastTo}`}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={inlineSaving}
+                onClick={() => setShiftConfirmModal(null)}
+                className="px-4 py-2 rounded-xl border border-outline-variant text-xs font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral/5 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={inlineSaving}
+                onClick={() => handleSaveInline(shiftConfirmModal.memberId, 'member_no', 'only')}
+                className="px-4 py-2 rounded-xl border border-outline-variant bg-surface-container-low dark:bg-surface-container text-xs font-bold text-on-surface dark:text-white hover:bg-neutral/10 cursor-pointer disabled:opacity-50"
+              >
+                Change This ID Only
+              </button>
+              <button
+                type="button"
+                disabled={inlineSaving}
+                onClick={() => handleSaveInline(shiftConfirmModal.memberId, 'member_no', 'shift')}
+                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+              >
+                {inlineSaving ? 'Shifting...' : 'Change & Shift Backward'}
+              </button>
+            </div>
           </div>
         </div>
       )}

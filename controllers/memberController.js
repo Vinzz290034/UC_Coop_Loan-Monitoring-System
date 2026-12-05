@@ -836,7 +836,7 @@ export const getMemberById = async (req, res, next) => {
 export const updateMember = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { member_no, first_name, last_name, middle_name, age, email, phone, address, date_of_birth, gender, civil_status, tin, title, is_verified, membership_type, join_date, created_at } = req.body;
+    const { member_no, first_name, last_name, middle_name, age, email, phone, address, date_of_birth, gender, civil_status, tin, title, is_verified, membership_type, join_date, created_at, shift_following_ids } = req.body;
 
     if (!first_name || !last_name) {
       return res.status(400).json({
@@ -960,18 +960,75 @@ export const updateMember = async (req, res, next) => {
       ];
     }
 
-    const result = await query(updateQuery, queryParams);
+    let updatedRow;
+    let shiftedCount = 0;
 
-    if (result.rowCount === 0) {
-      return res.status(404).json({
-        success: false,
-        error: { message: 'Member not found.' }
-      });
+    if (shift_following_ids && memberNoVal !== undefined) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const currentRes = await client.query('SELECT member_no FROM members WHERE id = $1 FOR UPDATE', [id]);
+        if (currentRes.rowCount === 0) {
+          await client.query('ROLLBACK');
+          return res.status(404).json({
+            success: false,
+            error: { message: 'Member not found.' }
+          });
+        }
+        const oldMemberNo = currentRes.rows[0].member_no;
+        const result = await client.query(updateQuery, queryParams);
+        updatedRow = result.rows[0];
+
+        const oldMatch = typeof oldMemberNo === 'string' ? oldMemberNo.trim().match(/^(\d{4})-(\d+)$/) : null;
+        if (oldMatch && oldMemberNo.trim() !== memberNoVal) {
+          const [, yearPrefix, oldSeqStr] = oldMatch;
+          const oldSeq = parseInt(oldSeqStr, 10);
+          const followingRes = await client.query(
+            `SELECT id, member_no
+             FROM members
+             WHERE id != $1
+               AND member_no ~ $2
+               AND SPLIT_PART(member_no, '-', 2)::INT > $3
+             ORDER BY SPLIT_PART(member_no, '-', 2)::INT ASC`,
+            [id, `^${yearPrefix}-[0-9]+$`, oldSeq]
+          );
+
+          for (const row of followingRes.rows) {
+            const m = String(row.member_no || '').match(/^(\d{4})-(\d+)$/);
+            if (!m) continue;
+            const curSeq = parseInt(m[2], 10);
+            const nextSeq = curSeq - 1;
+            if (nextSeq < 1) continue;
+            const nextMemberNo = `${yearPrefix}-${String(nextSeq).padStart(m[2].length, '0')}`;
+            await client.query(
+              'UPDATE members SET member_no = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+              [nextMemberNo, row.id]
+            );
+            shiftedCount++;
+          }
+        }
+        await client.query('COMMIT');
+      } catch (txErr) {
+        await client.query('ROLLBACK');
+        throw txErr;
+      } finally {
+        client.release();
+      }
+    } else {
+      const result = await query(updateQuery, queryParams);
+      if (result.rowCount === 0) {
+        return res.status(404).json({
+          success: false,
+          error: { message: 'Member not found.' }
+        });
+      }
+      updatedRow = result.rows[0];
     }
 
     res.status(200).json({
       success: true,
-      data: result.rows[0]
+      data: updatedRow,
+      shifted_count: shiftedCount
     });
   } catch (error) {
     if (error.code === '23505') {
