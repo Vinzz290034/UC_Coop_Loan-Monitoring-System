@@ -343,6 +343,13 @@ function MembersPageContent() {
           payload.phone = inlineData.phone ? inlineData.phone.trim() : undefined;
         } else if (field === 'member_no') {
           payload.member_no = inlineData.member_no ? inlineData.member_no.trim() : undefined;
+        } else if (field === 'join_date') {
+          if (!inlineData.join_date) {
+            setInlineError('Please select a valid join date.');
+            setInlineSaving(false);
+            return;
+          }
+          payload.join_date = inlineData.join_date;
         } else if (field === 'email') {
           if (inlineData.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(inlineData.email)) {
             setInlineError('Please enter a valid email address.');
@@ -892,6 +899,7 @@ function MembersPageContent() {
                       const isEditingPhone = editingCell?.memberId === member.id && editingCell?.field === 'phone';
                       const isEditingEmail = editingCell?.memberId === member.id && editingCell?.field === 'email';
                       const isEditingStatus = editingCell?.memberId === member.id && editingCell?.field === 'status';
+                      const isEditingJoinDate = editingCell?.memberId === member.id && editingCell?.field === 'join_date';
 
                       return (
                         <tr key={member.id} className="hover:bg-neutral-50/80 dark:hover:bg-neutral-800/40 transition-colors">
@@ -1536,11 +1544,61 @@ function MembersPageContent() {
                           </td>
 
                           {/* Join Date Cell */}
-                          <td className="px-4 py-3.5 hidden sm:table-cell whitespace-nowrap">
-                            <span className="flex items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
-                              <Calendar className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
-                              {new Date(member.created_at).toLocaleDateString()}
-                            </span>
+                          <td className="px-4 py-3.5 hidden sm:table-cell whitespace-nowrap relative group">
+                            {isEditingJoinDate ? (
+                              <div
+                                className="p-2 bg-white dark:bg-neutral-900 border border-primary/30 rounded-2xl shadow-xl space-y-2 z-20 relative"
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <input
+                                  type="date"
+                                  value={inlineData.join_date || ''}
+                                  onChange={(e) => setInlineData({ ...inlineData, join_date: e.target.value })}
+                                  className="px-2 py-1 text-xs rounded-lg border border-outline-variant bg-transparent text-on-surface dark:text-white outline-none focus:border-primary"
+                                />
+                                {inlineError && (
+                                  <p className="text-[10px] text-rose-500 font-semibold">{inlineError}</p>
+                                )}
+                                <div className="flex items-center justify-end gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={inlineSaving}
+                                    onClick={() => handleSaveInline(member.id, 'join_date')}
+                                    className="p-1 text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 rounded cursor-pointer disabled:opacity-50"
+                                    title="Save Join Date"
+                                  >
+                                    {inlineSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingCell(null)}
+                                    className="p-1 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 rounded cursor-pointer"
+                                    title="Cancel"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5">
+                                <span className="flex items-center gap-1.5 text-[11px] text-neutral-600 dark:text-neutral-400">
+                                  <Calendar className="w-3.5 h-3.5 text-neutral-400 flex-shrink-0" />
+                                  {new Date(member.created_at).toLocaleDateString()}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    const d = member.created_at ? new Date(member.created_at) : new Date();
+                                    const isoDate = !isNaN(d.getTime()) ? d.toISOString().split('T')[0] : '';
+                                    handleEditClick(e, member.id, 'join_date', { join_date: isoDate });
+                                  }}
+                                  className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-primary/10 text-neutral-400 hover:text-primary transition-all cursor-pointer"
+                                  title="Edit Join Date"
+                                >
+                                  <Pencil className="w-3 h-3" />
+                                </button>
+                              </div>
+                            )}
                           </td>
 
                           {/* Actions Cell */}

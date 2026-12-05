@@ -836,7 +836,7 @@ export const getMemberById = async (req, res, next) => {
 export const updateMember = async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { member_no, first_name, last_name, middle_name, age, email, phone, address, date_of_birth, gender, civil_status, tin, title, is_verified, membership_type } = req.body;
+    const { member_no, first_name, last_name, middle_name, age, email, phone, address, date_of_birth, gender, civil_status, tin, title, is_verified, membership_type, join_date, created_at } = req.body;
 
     if (!first_name || !last_name) {
       return res.status(400).json({
@@ -882,6 +882,18 @@ export const updateMember = async (req, res, next) => {
 
     const isVerifiedVal = is_verified !== undefined ? !!is_verified : undefined;
     const memberNoVal = member_no !== undefined ? (member_no?.trim() || null) : undefined;
+    const rawJoinDate = join_date || created_at;
+    let joinDateVal = null;
+    if (rawJoinDate) {
+      const parsedJoin = new Date(rawJoinDate);
+      if (isNaN(parsedJoin.getTime())) {
+        return res.status(400).json({
+          success: false,
+          error: { message: 'Invalid join date format.' }
+        });
+      }
+      joinDateVal = parsedJoin.toISOString();
+    }
 
     let updateQuery;
     let queryParams;
@@ -891,10 +903,11 @@ export const updateMember = async (req, res, next) => {
         SET first_name = $1, last_name = $2, middle_name = $3, age = $4, email = $5, phone = $6, address = $7, date_of_birth = $8, gender = $9, civil_status = $10, tin = $11, title = $12, is_verified = $13,
             membership_type = COALESCE($14, membership_type),
             member_no = COALESCE($15, member_no),
+            created_at = COALESCE($16::timestamptz, created_at),
             status = (CASE WHEN $13 = true AND status = 'pending' THEN 'approved' ELSE status END),
             profile_completed = (CASE WHEN $13 = true THEN true ELSE profile_completed END),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $16
+        WHERE id = $17
         RETURNING *
       `;
       queryParams = [
@@ -913,6 +926,7 @@ export const updateMember = async (req, res, next) => {
         isVerifiedVal,
         membership_type || null,
         memberNoVal,
+        joinDateVal,
         id
       ];
     } else {
@@ -921,8 +935,9 @@ export const updateMember = async (req, res, next) => {
         SET first_name = $1, last_name = $2, middle_name = $3, age = $4, email = $5, phone = $6, address = $7, date_of_birth = $8, gender = $9, civil_status = $10, tin = $11, title = $12,
             membership_type = COALESCE($13, membership_type),
             member_no = COALESCE($14, member_no),
+            created_at = COALESCE($15::timestamptz, created_at),
             updated_at = CURRENT_TIMESTAMP
-        WHERE id = $15
+        WHERE id = $16
         RETURNING *
       `;
       queryParams = [
@@ -940,6 +955,7 @@ export const updateMember = async (req, res, next) => {
         title?.trim() || null,
         membership_type || null,
         memberNoVal,
+        joinDateVal,
         id
       ];
     }
