@@ -361,7 +361,8 @@ function MembersPageContent() {
             if (oldMatch) {
               const [, yearPrefix, oldSeqStr] = oldMatch;
               const oldSeq = parseInt(oldSeqStr, 10);
-              const following = members
+              const rosterSource = allMembersSummary.length > 0 ? allMembersSummary : members;
+              const following = rosterSource
                 .filter((m) => {
                   if (m.id === memberId || !m.member_no) return false;
                   const mm = m.member_no.trim().match(/^(\d{4})-(\d+)$/);
