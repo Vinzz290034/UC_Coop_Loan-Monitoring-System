@@ -236,6 +236,22 @@ import { generateNextMemberNo } from '../utils/memberIdGenerator.js';
       }
     }
 
+    // One-time safe migration: blank member_no starting from 2026-282 onward
+    const blankFrom282Mig = await query(
+      `INSERT INTO system_one_time_migrations (name)
+       VALUES ('blank_member_no_from_2026_282_20261205')
+       ON CONFLICT (name) DO NOTHING
+       RETURNING name`
+    );
+    if (blankFrom282Mig.rowCount > 0) {
+      await query(
+        `UPDATE members
+         SET member_no = NULL, updated_at = CURRENT_TIMESTAMP
+         WHERE TRIM(member_no) ~ '^2026-[0-9]+$'
+           AND SPLIT_PART(TRIM(member_no), '-', 2)::INT >= 282`
+      );
+    }
+
     // One-time safe migration: shift 2026-302+ member IDs backwards by 1 after Carnalna Constantino's duplicate 2026-301 was merged into 2021-136
     const shift301Mig = await query(
       `INSERT INTO system_one_time_migrations (name)
