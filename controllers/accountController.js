@@ -268,10 +268,10 @@ export const getAllShareCapitalSummary = async (req, res, next) => {
       WHERE (u.role IS NULL OR u.role = 'member' OR (m.member_no IS NOT NULL AND m.member_no != '' AND m.member_no NOT LIKE 'ADM-%' AND m.member_no NOT LIKE 'STF-%'))
         AND (m.member_no IS NULL OR (m.member_no NOT LIKE 'ADM-%' AND m.member_no NOT LIKE 'STF-%'))
       ORDER BY
-        CASE WHEN m.member_no ~ '^[0-9]+-[0-9]+$' THEN 0 ELSE 1 END ASC,
-        CASE WHEN m.member_no ~ '^[0-9]+-[0-9]+$' THEN SPLIT_PART(m.member_no, '-', 1)::INT ELSE 9999 END ASC,
-        CASE WHEN m.member_no ~ '^[0-9]+-[0-9]+$' THEN SPLIT_PART(m.member_no, '-', 2)::INT ELSE 999999 END ASC,
-        m.member_no ASC NULLS LAST,
+        CASE WHEN TRIM(m.member_no) ~ '^[0-9]+-[0-9]+$' THEN 0 ELSE 1 END ASC,
+        CASE WHEN TRIM(m.member_no) ~ '^[0-9]+-[0-9]+$' THEN SPLIT_PART(TRIM(m.member_no), '-', 2)::INT ELSE 999999 END ASC,
+        CASE WHEN TRIM(m.member_no) ~ '^[0-9]+-[0-9]+$' THEN SPLIT_PART(TRIM(m.member_no), '-', 1)::INT ELSE 9999 END ASC,
+        TRIM(m.member_no) ASC NULLS LAST,
         m.last_name ASC
     `),
       query(

@@ -422,7 +422,7 @@ function MembersPageContent() {
         }
       }
 
-      if (didShift) {
+      if (didShift || field === 'member_no') {
         await fetchMembers();
       } else {
         setMembers((prev) =>
