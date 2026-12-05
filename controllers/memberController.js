@@ -252,6 +252,46 @@ import { generateNextMemberNo } from '../utils/memberIdGenerator.js';
       );
     }
 
+    // One-time safe migration: shift 2026-281+ forward by +1 and move Oaper from 2026-280 to 2026-281
+    const shiftOaperMig = await query(
+      `INSERT INTO system_one_time_migrations (name)
+       VALUES ('shift_oaper_to_2026_281_and_bump_281_plus_20261205')
+       ON CONFLICT (name) DO NOTHING
+       RETURNING name`
+    );
+    if (shiftOaperMig.rowCount > 0) {
+      const oClient = await pool.connect();
+      try {
+        await oClient.query('BEGIN');
+        const toBump = await oClient.query(
+          `SELECT id, member_no, SPLIT_PART(TRIM(member_no), '-', 2)::INT AS seq
+           FROM members
+           WHERE TRIM(member_no) ~ '^2026-[0-9]+$'
+             AND SPLIT_PART(TRIM(member_no), '-', 2)::INT >= 281
+           ORDER BY SPLIT_PART(TRIM(member_no), '-', 2)::INT DESC`
+        );
+        for (const row of toBump.rows) {
+          const nextNo = `2026-${String(row.seq + 1).padStart(3, '0')}`;
+          await oClient.query(
+            'UPDATE members SET member_no = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+            [nextNo, row.id]
+          );
+        }
+        await oClient.query(
+          `UPDATE members
+           SET member_no = '2026-281', updated_at = CURRENT_TIMESTAMP
+           WHERE TRIM(member_no) = '2026-280'
+             AND LOWER(TRIM(last_name)) = 'oaper'`
+        );
+        await oClient.query('COMMIT');
+      } catch (oErr) {
+        await oClient.query('ROLLBACK');
+        console.error('Shift Oaper 2026-281 migration error:', oErr);
+      } finally {
+        oClient.release();
+      }
+    }
+
     // One-time safe migration: shift 2026-302+ member IDs backwards by 1 after Carnalna Constantino's duplicate 2026-301 was merged into 2021-136
     const shift301Mig = await query(
       `INSERT INTO system_one_time_migrations (name)
