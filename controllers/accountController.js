@@ -414,9 +414,7 @@ export const getAllShareCapitalSummary = async (req, res, next) => {
 
     const overallTotal = Math.round(rows.reduce((s, r) => s + r.total_shared_capital, 0) * 100) / 100;
     const withBalance = rows.filter((r) => r.total_shared_capital > 0);
-    const overallAverage = withBalance.length > 0
-      ? Math.round((overallTotal / withBalance.length) * 100) / 100
-      : 0;
+    const overallAverage = Math.round(rows.reduce((s, r) => s + r.average_shared_capital, 0) * 100) / 100;
 
     return res.status(200).json({
       success: true,

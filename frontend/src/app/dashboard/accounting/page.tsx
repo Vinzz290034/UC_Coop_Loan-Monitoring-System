@@ -1705,11 +1705,15 @@ export default function AccountingPage() {
                   </div>
 
                   <div className="p-5 bg-white dark:bg-surface-container-low border border-outline-variant/65 rounded-3xl shadow-sm">
-                    <span className="text-[10px] uppercase font-bold text-neutral-500 dark:text-neutral-400 font-label">Average Shared Capital</span>
+                    <span className="text-[10px] uppercase font-bold text-neutral-500 dark:text-neutral-400 font-label">
+                      Total Average Shared Capital ({scYear})
+                    </span>
                     <h3 className="font-headline text-2xl font-extrabold text-sky-600 dark:text-sky-400 mt-1">
                       {formatCurrency(scSummaryTotals.overall_average)}
                     </h3>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">Average per contributing member</p>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                      Sum of all members&apos; 12-month average
+                    </p>
                   </div>
                 </div>
 
