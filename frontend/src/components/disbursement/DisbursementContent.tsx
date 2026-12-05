@@ -6273,9 +6273,12 @@ export function DisbursementContent({
                 const activeData = isReplenish ? summaryData : detailedData;
                 const { rows, debitTotal, creditTotal } = activeData;
                 const cibRow = rows.find(r => /^(cib\b|cib[-_\s]|cash\s*in\s*bank)/i.test((r.description || '').trim()));
-                const actualDisbursedAmount = (cibRow && cibRow.credit !== null && cibRow.credit !== undefined && Number(cibRow.credit) > 0)
-                  ? Number(cibRow.credit)
-                  : (isReplenish ? (getCvDisbursedAmount(selectedCvForModal) || summaryData.debitTotal || debitTotal) : getCvDisbursedAmount(selectedCvForModal));
+                const isRfReplenish = getReplenishmentType(selectedCvForModal.folder_name, selectedCvForModal) === 'rf';
+                const actualDisbursedAmount = (isRfReplenish && debitTotal > 0)
+                  ? debitTotal
+                  : (cibRow && cibRow.credit !== null && cibRow.credit !== undefined && Number(cibRow.credit) > 0)
+                    ? Number(cibRow.credit)
+                    : (isReplenish ? (getCvDisbursedAmount(selectedCvForModal) || summaryData.debitTotal || debitTotal) : getCvDisbursedAmount(selectedCvForModal));
 
                 return (
                   <div className="space-y-3">
@@ -7823,9 +7826,12 @@ export function DisbursementContent({
               const detailedData = getBalancedCvRows(printingCvBreakdown);
               const { rows, debitTotal, creditTotal } = isReplenish ? summaryData : detailedData;
               const cibRow = rows.find(r => /^(cib\b|cib[-_\s]|cash\s*in\s*bank)/i.test((r.description || '').trim()));
-              const actualPrintDisbursedAmount = (cibRow && cibRow.credit !== null && cibRow.credit !== undefined && Number(cibRow.credit) > 0)
-                ? Number(cibRow.credit)
-                : (isReplenish ? (getCvDisbursedAmount(printingCvBreakdown) || debitTotal) : getCvDisbursedAmount(printingCvBreakdown));
+              const isRfReplenish = getReplenishmentType(printingCvBreakdown.folder_name, printingCvBreakdown) === 'rf';
+              const actualPrintDisbursedAmount = (isRfReplenish && debitTotal > 0)
+                ? debitTotal
+                : (cibRow && cibRow.credit !== null && cibRow.credit !== undefined && Number(cibRow.credit) > 0)
+                  ? Number(cibRow.credit)
+                  : (isReplenish ? (getCvDisbursedAmount(printingCvBreakdown) || debitTotal) : getCvDisbursedAmount(printingCvBreakdown));
               return (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                   <div style={{ border: '1px solid #6ee7b7', borderRadius: '10px', overflow: 'hidden', backgroundColor: '#ffffff' }}>

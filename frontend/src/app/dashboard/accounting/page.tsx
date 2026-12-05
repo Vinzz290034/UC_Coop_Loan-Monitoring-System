@@ -2001,7 +2001,7 @@ export default function AccountingPage() {
                             const da = String(a.transaction_date || '').slice(0, 10);
                             const db = String(b.transaction_date || '').slice(0, 10);
                             if (da !== db) return da.localeCompare(db);
-                            return (Number(a.id) || 0) - (Number(b.id) || 0);
+                            return String(a.id || '').localeCompare(String(b.id || ''));
                           });
                           const yearStart = `${activeAvgYear}-01-01`;
                           const yearEnd = `${activeAvgYear}-12-31`;
