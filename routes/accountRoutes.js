@@ -58,8 +58,8 @@ router.route('/share-capital/:memberId')
   .get(getShareCapital);
 
 router.route('/share-capital/tx/:id')
-  .put(restrictTo('admin', 'staff'), updateShareCapitalTransaction)
-  .delete(restrictTo('admin', 'staff'), deleteShareCapitalTransaction);
+  .put(restrictTo('admin'), updateShareCapitalTransaction)
+  .delete(restrictTo('admin'), deleteShareCapitalTransaction);
 
 // 2. Fixed Deposit placements
 router.route('/fixed-deposits')

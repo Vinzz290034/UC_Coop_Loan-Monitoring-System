@@ -49,6 +49,7 @@ import {
 
 export default function AccountingPage() {
   const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const isAdminOrManager = user?.role === 'admin' || user?.role === 'staff';
 
   const [mounted, setMounted] = useState(false);
@@ -100,6 +101,7 @@ export default function AccountingPage() {
   const [scEditDate, setScEditDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [scEditAmount, setScEditAmount] = useState('');
   const [scEntryType, setScEntryType] = useState<'credit' | 'debit'>('credit');
+  const [scWithdrawalReason, setScWithdrawalReason] = useState('');
   const [scEditSubmitting, setScEditSubmitting] = useState(false);
   const [scEditError, setScEditError] = useState<string | null>(null);
 
@@ -546,6 +548,11 @@ export default function AccountingPage() {
               : 'Hand in';
         const refPart = sharePaymentRefNo.trim() ? ` • Ref: ${sharePaymentRefNo.trim()}` : '';
         const effectiveType = isAdminOrManager ? scEntryType : 'credit';
+        if (effectiveType === 'debit' && !scWithdrawalReason.trim()) {
+          setScEditError('Please provide a reason for the withdrawal.');
+          setScEditSubmitting(false);
+          return;
+        }
         await api.post('/accounts/share-capital', {
           member_id: selectedMemberId,
           transaction_type: effectiveType,
@@ -554,7 +561,7 @@ export default function AccountingPage() {
           payment_method: effectiveType === 'credit' ? collectionPaymentMethod : undefined,
           reference_no: effectiveType === 'credit' ? (sharePaymentRefNo.trim() || undefined) : undefined,
           remarks: effectiveType === 'debit'
-            ? 'Share Capital Withdrawal'
+            ? `Share Capital Withdrawal — ${scWithdrawalReason.trim()}`
             : `Manual Entry (${channelLabel}${refPart})`
         });
       }
@@ -562,6 +569,7 @@ export default function AccountingPage() {
       setEditingScTx(null);
       setScEditAmount('');
       setScEntryType('credit');
+      setScWithdrawalReason('');
       setSharePaymentRefNo('');
       setSharePaymentMethod('otc');
       loadLedgerData();
@@ -1926,6 +1934,7 @@ export default function AccountingPage() {
                             onClick={() => {
                               setEditingScTx(null);
                               setScEntryType('credit');
+                              setScWithdrawalReason('');
                               setScEditDate(new Date().toISOString().split('T')[0]);
                               setScEditAmount('');
                               setSharePaymentMethod('otc');
@@ -2123,30 +2132,34 @@ export default function AccountingPage() {
                                           >
                                             <Printer className="w-3 h-3" />
                                           </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setEditingScTx(tx);
-                                              setScEditDate(tx.transaction_date ? new Date(tx.transaction_date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
-                                              setScEditAmount(String(tx.amount ?? ''));
-                                              setScEditError(null);
-                                            }}
-                                            title="Edit entry"
-                                            className="p-1.5 rounded-lg border border-outline-variant/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-neutral-600 dark:text-neutral-300 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
-                                          >
-                                            <Edit2 className="w-3.5 h-3.5" />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              setScEditError(null);
-                                              setDeletingScTx(tx);
-                                            }}
-                                            title="Delete entry"
-                                            className="p-1.5 rounded-lg border border-outline-variant/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-neutral-600 dark:text-neutral-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                                          >
-                                            <Trash2 className="w-3.5 h-3.5" />
-                                          </button>
+                                          {isAdmin && (
+                                            <>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setEditingScTx(tx);
+                                                  setScEditDate(tx.transaction_date ? new Date(tx.transaction_date).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+                                                  setScEditAmount(String(tx.amount ?? ''));
+                                                  setScEditError(null);
+                                                }}
+                                                title="Edit entry"
+                                                className="p-1.5 rounded-lg border border-outline-variant/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 text-neutral-600 dark:text-neutral-300 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors cursor-pointer"
+                                              >
+                                                <Edit2 className="w-3.5 h-3.5" />
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setScEditError(null);
+                                                  setDeletingScTx(tx);
+                                                }}
+                                                title="Delete entry"
+                                                className="p-1.5 rounded-lg border border-outline-variant/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-neutral-600 dark:text-neutral-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                                              >
+                                                <Trash2 className="w-3.5 h-3.5" />
+                                              </button>
+                                            </>
+                                          )}
                                         </div>
                                       </td>
                                     </tr>
@@ -3997,6 +4010,22 @@ export default function AccountingPage() {
                     {formatCurrency(Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0))}
                   </div>
                 )}
+
+              {!editingScTx && isAdminOrManager && scEntryType === 'debit' && (
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-neutral-500 mb-1">
+                    Reason for Withdrawal *
+                  </label>
+                  <textarea
+                    rows={2}
+                    required
+                    placeholder="e.g. Membership termination, resignation, medical emergency..."
+                    value={scWithdrawalReason}
+                    onChange={(e) => setScWithdrawalReason(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-on-surface dark:text-white outline-none focus:border-emerald-500 resize-none"
+                  />
+                </div>
+              )}
 
               {!editingScTx && scEntryType === 'credit' && (
                 <>
