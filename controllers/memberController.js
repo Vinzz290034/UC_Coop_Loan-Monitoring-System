@@ -833,6 +833,37 @@ export const getMemberById = async (req, res, next) => {
 // @desc    Update member profile details
 // @route   PUT /api/members/:id
 // @access  Protected (Admin, Manager)
+let memberNoUniqueDropped = false;
+async function ensureMemberNoAllowsManualArrange() {
+  if (memberNoUniqueDropped) return;
+  await query(`
+    DO $$
+    DECLARE
+      r RECORD;
+    BEGIN
+      FOR r IN
+        SELECT conname
+        FROM pg_constraint
+        WHERE conrelid = 'members'::regclass
+          AND contype = 'u'
+          AND pg_get_constraintdef(oid) ILIKE '%member_no%'
+      LOOP
+        EXECUTE format('ALTER TABLE members DROP CONSTRAINT IF EXISTS %I', r.conname);
+      END LOOP;
+      FOR r IN
+        SELECT indexname
+        FROM pg_indexes
+        WHERE tablename = 'members'
+          AND indexdef ILIKE 'CREATE UNIQUE INDEX%'
+          AND indexdef ILIKE '%member_no%'
+      LOOP
+        EXECUTE format('DROP INDEX IF EXISTS %I', r.indexname);
+      END LOOP;
+    END $$;
+  `);
+  memberNoUniqueDropped = true;
+}
+
 export const updateMember = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -882,20 +913,8 @@ export const updateMember = async (req, res, next) => {
 
     const isVerifiedVal = is_verified !== undefined ? !!is_verified : undefined;
     const memberNoVal = member_no !== undefined ? (member_no?.trim() || null) : undefined;
-    if (memberNoVal) {
-      const dupCheck = await query(
-        'SELECT id, first_name, last_name FROM members WHERE member_no = $1 AND id != $2 LIMIT 1',
-        [memberNoVal, id]
-      );
-      if (dupCheck.rowCount > 0) {
-        const dup = dupCheck.rows[0];
-        return res.status(400).json({
-          success: false,
-          error: {
-            message: `Member ID "${memberNoVal}" is already assigned to ${dup.last_name}, ${dup.first_name}.`
-          }
-        });
-      }
+    if (memberNoVal !== undefined) {
+      await ensureMemberNoAllowsManualArrange();
     }
     const rawJoinDate = join_date || created_at;
     let joinDateVal = null;
