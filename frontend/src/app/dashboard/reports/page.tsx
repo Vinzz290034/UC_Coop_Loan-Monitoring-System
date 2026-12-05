@@ -609,6 +609,7 @@ function ReportsPageContent() {
       s = s.replace(/\bsalaries\b/g, 'salary');
       s = s.replace(/\bexpenses\b/g, 'expense');
       s = s.replace(/\bfees\b/g, 'fee');
+      s = s.replace(/\bcommon\s+shares?\s*[-–—]?\s*subscribed\s*(?:&|and)\s*paid\s*[-–—]?\s*up\b/g, 'common share');
       s = s.replace(/\bshares\b/g, 'share');
       return s.replace(/[^a-z0-9]+/g, ' ').trim();
     };
