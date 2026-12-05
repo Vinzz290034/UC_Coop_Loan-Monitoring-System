@@ -2967,7 +2967,7 @@ export function DisbursementContent({
           creditTotal = creditTotal - (rows[cibRowIdx].credit || 0) + requiredCibCredit;
           rows[cibRowIdx].credit = requiredCibCredit;
         }
-      } else if (requiredCibCredit > 0) {
+      } else if (requiredCibCredit > 0 && (details.length === 0 || creditTotal === 0)) {
         const rawDate = cv?.voucher_date || cv?.date;
         const dateStr = rawDate ? (typeof rawDate === 'string' ? rawDate.split('T')[0] : '') : '';
         const vNo = (cv?.voucher_no || '').replace(/^CV-?0*/i, '').trim();
@@ -4165,9 +4165,9 @@ export function DisbursementContent({
             ? (balancingCib > 0 ? balancingCib : (manualCib > 0 ? manualCib : debitRowsSum))
             : balancingCib);
 
-      // Persist the balancing CIB row only when needed or present
+      // Persist the balancing CIB row only when a CIB row is present in the edited rows
       const existingCibIdx = detailsArray.findIndex(d => /^(cib\b|cib[-_\s]|cash\s*in\s*bank)/i.test((d.book_of_account || '').trim()));
-      if (cibVal > 0 && (hasCibRowInEdit || balancingCib > 0)) {
+      if (cibVal > 0 && hasCibRowInEdit) {
         const cibName = formatCibAccountName(editCvFormData.bank);
         if (existingCibIdx >= 0) {
           detailsArray[existingCibIdx] = {
