@@ -166,9 +166,12 @@ export default function AccountingPage() {
   const [shareTxType, setShareTxType] = useState<'credit' | 'debit'>('credit');
   const [shareAmount, setShareAmount] = useState('');
   const [shareRemarks, setShareRemarks] = useState('');
-  const [sharePaymentMethod, setSharePaymentMethod] = useState<'gcash' | 'bank_transfer' | 'payroll' | 'otc'>('otc');
+  const [sharePaymentMethod, setSharePaymentMethod] = useState<'gcash' | 'bank_transfer' | 'payroll' | 'otc' | 'member_transfer'>('otc');
   const [sharePaymentRefNo, setSharePaymentRefNo] = useState('');
   const [shareSalaryDeductionMode, setShareSalaryDeductionMode] = useState<'SD' | 'SD30' | 'SD2'>('SD');
+  const [transferSourceMemberId, setTransferSourceMemberId] = useState('');
+  const [transferMemberSearch, setTransferMemberSearch] = useState('');
+  const [transferNote, setTransferNote] = useState('');
   const [shareSubmitting, setShareSubmitting] = useState(false);
   const [shareError, setShareError] = useState<string | null>(null);
 
@@ -553,17 +556,32 @@ export default function AccountingPage() {
           setScEditSubmitting(false);
           return;
         }
-        await api.post('/accounts/share-capital', {
-          member_id: selectedMemberId,
-          transaction_type: effectiveType,
-          amount: numAmount,
-          transaction_date: scEditDate || undefined,
-          payment_method: effectiveType === 'credit' ? collectionPaymentMethod : undefined,
-          reference_no: effectiveType === 'credit' ? (sharePaymentRefNo.trim() || undefined) : undefined,
-          remarks: effectiveType === 'debit'
-            ? `Share Capital Withdrawal — ${scWithdrawalReason.trim()}`
-            : `Manual Entry (${channelLabel}${refPart})`
-        });
+        if (effectiveType === 'credit' && sharePaymentMethod === 'member_transfer') {
+          if (!transferSourceMemberId) {
+            setScEditError('Please select the member to transfer share capital from.');
+            setScEditSubmitting(false);
+            return;
+          }
+          await api.post('/accounts/share-capital/transfer', {
+            from_member_id: transferSourceMemberId,
+            to_member_id: selectedMemberId,
+            amount: numAmount,
+            transaction_date: scEditDate || undefined,
+            remarks: transferNote.trim() || undefined,
+          });
+        } else {
+          await api.post('/accounts/share-capital', {
+            member_id: selectedMemberId,
+            transaction_type: effectiveType,
+            amount: numAmount,
+            transaction_date: scEditDate || undefined,
+            payment_method: effectiveType === 'credit' ? collectionPaymentMethod : undefined,
+            reference_no: effectiveType === 'credit' ? (sharePaymentRefNo.trim() || undefined) : undefined,
+            remarks: effectiveType === 'debit'
+              ? `Share Capital Withdrawal — ${scWithdrawalReason.trim()}`
+              : `Manual Entry (${channelLabel}${refPart})`
+          });
+        }
       }
       setIsAddScModalOpen(false);
       setEditingScTx(null);
@@ -571,6 +589,9 @@ export default function AccountingPage() {
       setScEntryType('credit');
       setScWithdrawalReason('');
       setSharePaymentRefNo('');
+      setTransferSourceMemberId('');
+      setTransferMemberSearch('');
+      setTransferNote('');
       setSharePaymentMethod('otc');
       loadLedgerData();
     } catch (err: any) {
@@ -1935,6 +1956,9 @@ export default function AccountingPage() {
                               setEditingScTx(null);
                               setScEntryType('credit');
                               setScWithdrawalReason('');
+                              setTransferSourceMemberId('');
+                              setTransferMemberSearch('');
+                              setTransferNote('');
                               setScEditDate(new Date().toISOString().split('T')[0]);
                               setScEditAmount('');
                               setSharePaymentMethod('otc');
@@ -4095,6 +4119,26 @@ export default function AccountingPage() {
                           <span className="text-[9px] text-neutral-500 block leading-tight mt-0.5">Hand-in cash to the co-op cashier</span>
                         </div>
                       </button>
+
+                      {isAdminOrManager && (
+                        <button
+                          type="button"
+                          onClick={() => { setSharePaymentMethod('member_transfer'); setSharePaymentRefNo(''); }}
+                          className={`col-span-2 p-3 rounded-xl border transition-all text-left flex items-start gap-2 cursor-pointer ${
+                            sharePaymentMethod === 'member_transfer'
+                              ? 'bg-primary/5 dark:bg-secondary/5 border-primary dark:border-secondary ring-2 ring-primary/20 dark:ring-secondary/20'
+                              : 'border-outline-variant/65 bg-transparent hover:border-neutral/30'
+                          }`}
+                        >
+                          <Users className="w-4 h-4 mt-0.5 text-primary dark:text-secondary flex-shrink-0" />
+                          <div>
+                            <span className="font-bold text-xs block text-on-surface dark:text-white">Transfer from Different Member</span>
+                            <span className="text-[9px] text-neutral-500 block leading-tight mt-0.5">
+                              Transfer share capital balance from another member&apos;s account
+                            </span>
+                          </div>
+                        </button>
+                      )}
                     </div>
                   </div>
 
@@ -4171,6 +4215,80 @@ export default function AccountingPage() {
                       />
                     </div>
                   )}
+
+                  {sharePaymentMethod === 'member_transfer' && (() => {
+                    const tq = transferMemberSearch.trim().toLowerCase();
+                    const transferCandidates = scSummaryRows.filter((m: any) => {
+                      if (String(m.id) === String(selectedMemberId)) return false;
+                      if (!tq) return true;
+                      const full = `${m.last_name || ''}, ${m.first_name || ''} ${m.member_no || ''}`.toLowerCase();
+                      return full.includes(tq);
+                    });
+                    const chosenSource = scSummaryRows.find((m: any) => String(m.id) === String(transferSourceMemberId));
+                    const sourceBal = Number(chosenSource?.total_shared_capital || 0);
+                    const overSourceBal = (parseFloat(scEditAmount) || 0) > sourceBal;
+
+                    return (
+                      <div className="p-3 border border-outline-variant/65 rounded-xl bg-neutral/5 dark:bg-surface-container space-y-2.5 text-xs">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[10px] font-bold uppercase text-neutral-500">Transfer From Member *</span>
+                          {chosenSource && (
+                            <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                              Available: {formatCurrency(sourceBal)}
+                            </span>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          value={transferMemberSearch}
+                          onChange={(e) => setTransferMemberSearch(e.target.value)}
+                          placeholder="Search source member name or ID..."
+                          className="w-full px-3 py-2 border border-outline-variant/65 rounded-lg bg-white dark:bg-surface-container-high text-xs outline-none focus:border-primary text-on-surface dark:text-white"
+                        />
+                        <div className="max-h-36 overflow-y-auto rounded-lg border border-outline-variant/50 bg-white dark:bg-surface-container-high divide-y divide-outline-variant/30">
+                          {transferCandidates.length === 0 ? (
+                            <div className="p-3 text-center text-[11px] text-neutral-400 italic">No matching members</div>
+                          ) : (
+                            transferCandidates.map((m: any) => {
+                              const selected = String(m.id) === String(transferSourceMemberId);
+                              return (
+                                <button
+                                  key={m.id}
+                                  type="button"
+                                  onClick={() => setTransferSourceMemberId(String(m.id))}
+                                  className={`w-full px-3 py-2 text-left flex items-center justify-between gap-2 text-[11px] cursor-pointer transition-colors ${
+                                    selected
+                                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-bold'
+                                      : 'hover:bg-neutral/5 text-on-surface dark:text-white'
+                                  }`}
+                                >
+                                  <span className="truncate">
+                                    <span className="font-mono text-[10px] text-neutral-500 mr-1.5">{m.member_no || 'N/A'}</span>
+                                    {m.last_name}, {m.first_name}
+                                  </span>
+                                  <span className="font-mono font-bold shrink-0">
+                                    {formatCurrency(Number(m.total_shared_capital || 0))}
+                                  </span>
+                                </button>
+                              );
+                            })
+                          )}
+                        </div>
+                        {chosenSource && overSourceBal && (
+                          <div className="p-2 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-lg text-[11px] font-semibold">
+                            Insufficient share capital balance for {chosenSource.last_name}, {chosenSource.first_name}. Available: {formatCurrency(sourceBal)}
+                          </div>
+                        )}
+                        <input
+                          type="text"
+                          value={transferNote}
+                          onChange={(e) => setTransferNote(e.target.value)}
+                          placeholder="Optional note / reason for transfer..."
+                          className="w-full px-3 py-2 border border-outline-variant/65 rounded-lg bg-white dark:bg-surface-container-high text-xs outline-none focus:border-primary text-on-surface dark:text-white"
+                        />
+                      </div>
+                    );
+                  })()}
                 </>
               )}
 
@@ -4190,7 +4308,16 @@ export default function AccountingPage() {
                     (!editingScTx &&
                       isAdminOrManager &&
                       scEntryType === 'debit' &&
-                      (parseFloat(scEditAmount) || 0) > Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0))
+                      (parseFloat(scEditAmount) || 0) > Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0)) ||
+                    (!editingScTx &&
+                      isAdminOrManager &&
+                      scEntryType === 'credit' &&
+                      sharePaymentMethod === 'member_transfer' &&
+                      (!transferSourceMemberId ||
+                        (parseFloat(scEditAmount) || 0) >
+                          Number(
+                            scSummaryRows.find((m: any) => String(m.id) === String(transferSourceMemberId))?.total_shared_capital ?? 0
+                          )))
                   }
                   className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >

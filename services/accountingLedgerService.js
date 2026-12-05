@@ -561,23 +561,34 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     if (amt <= 0) continue;
     const memberName = [sc.first_name, sc.middle_name, sc.last_name].filter(Boolean).join(' ').trim() || 'Member';
     const isDebit = sc.transaction_type === 'debit';
+    const isMemberTransfer = /^transfer\s+(to|from)\b/i.test(sc.remarks || '');
     pushBalancedEntry({
       entry_id: `sc-${sc.id}`,
       date: dateStr,
       jev_no: sc.invoice_no ? `SC #${sc.invoice_no}` : `SC-${sc.id}`,
       source_type: 'share_capital',
-      source_label: 'Share Capital (Manual)',
+      source_label: isMemberTransfer ? 'Share Capital (Transfer)' : 'Share Capital (Manual)',
       payee: memberName,
       description: sc.remarks || 'Manual Share Capital Entry',
-      lines: isDebit
-        ? [
-            { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
-            { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: 0, credit: amt },
-          ]
-        : [
-            { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: amt, credit: 0 },
-            { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
-          ],
+      lines: isMemberTransfer
+        ? (isDebit
+            ? [
+                { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
+                { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
+              ]
+            : [
+                { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
+                { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
+              ])
+        : isDebit
+          ? [
+              { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
+              { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: 0, credit: amt },
+            ]
+          : [
+              { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: amt, credit: 0 },
+              { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
+            ],
     });
   }
 

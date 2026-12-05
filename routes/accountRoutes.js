@@ -1,6 +1,7 @@
 import express from 'express';
 import {
   postShareCapitalTransaction,
+  transferShareCapital,
   getShareCapital,
   getAllShareCapitalSummary,
   updateShareCapitalTransaction,
@@ -53,6 +54,9 @@ router.route('/share-capital-summary')
 
 router.route('/share-capital')
   .post(restrictTo('admin', 'staff', 'member'), requireApprovedProfile, postShareCapitalTransaction);
+
+router.route('/share-capital/transfer')
+  .post(restrictTo('admin', 'staff'), transferShareCapital);
 
 router.route('/share-capital/:memberId')
   .get(getShareCapital);

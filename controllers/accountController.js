@@ -182,6 +182,102 @@ export const postShareCapitalTransaction = async (req, res, next) => {
   }
 };
 
+// @desc    Transfer share capital between two members
+// @route   POST /api/accounts/share-capital/transfer
+// @access  Protected (Admin, Staff)
+export const transferShareCapital = async (req, res, next) => {
+  const client = await pool.connect();
+  try {
+    const { from_member_id, to_member_id, amount, transaction_date, remarks } = req.body;
+    const amt = Math.round((parseFloat(amount) || 0) * 100) / 100;
+
+    if (!from_member_id || !to_member_id || amt <= 0) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Please select a source member, destination member, and positive amount.' }
+      });
+    }
+
+    if (String(from_member_id) === String(to_member_id)) {
+      return res.status(400).json({
+        success: false,
+        error: { message: 'Source and destination member cannot be the same.' }
+      });
+    }
+
+    await client.query('BEGIN');
+    await client.query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS invoice_no VARCHAR(100);`).catch(() => {});
+    await client.query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS collection_id VARCHAR(120);`).catch(() => {});
+
+    const orderedIds = [from_member_id, to_member_id].sort((a, b) => String(a).localeCompare(String(b)));
+    await client.query('SELECT id FROM members WHERE id = ANY($1) FOR UPDATE', [orderedIds]);
+
+    const membersRes = await client.query(
+      'SELECT id, first_name, middle_name, last_name FROM members WHERE id = ANY($1)',
+      [[from_member_id, to_member_id]]
+    );
+    const fromMem = membersRes.rows.find((m) => String(m.id) === String(from_member_id));
+    const toMem = membersRes.rows.find((m) => String(m.id) === String(to_member_id));
+    if (!fromMem || !toMem) {
+      await client.query('ROLLBACK');
+      return res.status(404).json({
+        success: false,
+        error: { message: 'Source or destination member not found.' }
+      });
+    }
+
+    const fromName = [fromMem.first_name, fromMem.middle_name, fromMem.last_name].filter(Boolean).join(' ').trim();
+    const toName = [toMem.first_name, toMem.middle_name, toMem.last_name].filter(Boolean).join(' ').trim();
+
+    const balRes = await client.query(
+      `SELECT balance_after
+       FROM share_capital_transactions
+       WHERE member_id = $1 AND COALESCE(status, 'completed') = 'completed'
+       ORDER BY transaction_date DESC, id DESC
+       LIMIT 1`,
+      [from_member_id]
+    );
+    const currentFromBalance = balRes.rowCount > 0 ? parseFloat(balRes.rows[0].balance_after) || 0 : 0;
+    if (currentFromBalance < amt) {
+      await client.query('ROLLBACK');
+      return res.status(400).json({
+        success: false,
+        error: { message: `Insufficient share capital balance for ${fromName}. Current balance: ₱${currentFromBalance.toFixed(2)}` }
+      });
+    }
+
+    const parsedTxDate = transaction_date ? new Date(transaction_date) : null;
+    const validTxDate = parsedTxDate && !isNaN(parsedTxDate.getTime()) ? parsedTxDate : null;
+    const noteSuffix = remarks && String(remarks).trim() ? ` — ${String(remarks).trim()}` : '';
+
+    await client.query(
+      `INSERT INTO share_capital_transactions (member_id, transaction_type, amount, balance_after, remarks, status, transaction_date)
+       VALUES ($1, 'debit', $2, $3, $4, 'completed', COALESCE($5::timestamptz, CURRENT_TIMESTAMP))`,
+      [from_member_id, amt, Math.round((currentFromBalance - amt) * 100) / 100, `Transfer to ${toName}${noteSuffix}`, validTxDate]
+    );
+
+    await client.query(
+      `INSERT INTO share_capital_transactions (member_id, transaction_type, amount, balance_after, remarks, status, transaction_date)
+       VALUES ($1, 'credit', $2, $3, $4, 'completed', COALESCE($5::timestamptz, CURRENT_TIMESTAMP))`,
+      [to_member_id, amt, amt, `Transfer from ${fromName}${noteSuffix}`, validTxDate]
+    );
+
+    await recalculateShareCapitalBalances(client, from_member_id);
+    await recalculateShareCapitalBalances(client, to_member_id);
+
+    await client.query('COMMIT');
+    return res.status(201).json({
+      success: true,
+      message: `Transferred ₱${amt.toFixed(2)} from ${fromName} to ${toName}.`
+    });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    next(error);
+  } finally {
+    client.release();
+  }
+};
+
 // @desc    Get share capital transactions & cumulative balance for a member
 // @route   GET /api/accounts/share-capital/:memberId
 // @access  Protected (Admin, Manager, Member-Owner)
