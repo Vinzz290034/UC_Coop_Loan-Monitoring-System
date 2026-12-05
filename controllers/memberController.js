@@ -998,14 +998,18 @@ export const updateMember = async (req, res, next) => {
         if (oldMatch && oldMemberNo.trim() !== memberNoVal) {
           const [, yearPrefix, oldSeqStr] = oldMatch;
           const oldSeq = parseInt(oldSeqStr, 10);
+          const newMatch = typeof memberNoVal === 'string' ? memberNoVal.trim().match(/^(\d{4})-(\d+)$/) : null;
+          const newSeqInSameYear = newMatch && newMatch[1] === yearPrefix ? parseInt(newMatch[2], 10) : null;
+
           const followingRes = await client.query(
             `SELECT id, member_no
              FROM members
              WHERE id != $1
                AND member_no ~ $2
                AND SPLIT_PART(member_no, '-', 2)::INT > $3
+               AND ($4::INT IS NULL OR SPLIT_PART(member_no, '-', 2)::INT < $4::INT)
              ORDER BY SPLIT_PART(member_no, '-', 2)::INT ASC`,
-            [id, `^${yearPrefix}-[0-9]+$`, oldSeq]
+            [id, `^${yearPrefix}-[0-9]+$`, oldSeq, newSeqInSameYear && newSeqInSameYear > oldSeq ? newSeqInSameYear : null]
           );
 
           for (const row of followingRes.rows) {
@@ -1015,6 +1019,7 @@ export const updateMember = async (req, res, next) => {
             const nextSeq = curSeq - 1;
             if (nextSeq < 1) continue;
             const nextMemberNo = `${yearPrefix}-${String(nextSeq).padStart(m[2].length, '0')}`;
+            if (nextMemberNo === memberNoVal) continue;
             await client.query(
               'UPDATE members SET member_no = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
               [nextMemberNo, row.id]
@@ -1047,9 +1052,14 @@ export const updateMember = async (req, res, next) => {
     });
   } catch (error) {
     if (error.code === '23505') {
+      const isEmailDup = /email/i.test(`${error.constraint || ''} ${error.detail || ''}`);
       return res.status(400).json({
         success: false,
-        error: { message: 'Email address or Member ID is already in use by another member.' }
+        error: {
+          message: isEmailDup
+            ? 'Email address is already in use by another member.'
+            : 'Member ID is already in use by another member.'
+        }
       });
     }
     next(error);

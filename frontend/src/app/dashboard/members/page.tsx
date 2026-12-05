@@ -358,12 +358,20 @@ function MembersPageContent() {
             if (oldMatch) {
               const [, yearPrefix, oldSeqStr] = oldMatch;
               const oldSeq = parseInt(oldSeqStr, 10);
+              const newMatch = nextMemberNo.match(/^(\d{4})-(\d+)$/);
+              const newSeqLimit = newMatch && newMatch[1] === yearPrefix && parseInt(newMatch[2], 10) > oldSeq
+                ? parseInt(newMatch[2], 10)
+                : null;
               const rosterSource = allMembersSummary.length > 0 ? allMembersSummary : members;
               const following = rosterSource
                 .filter((m) => {
                   if (m.id === memberId || !m.member_no) return false;
                   const mm = m.member_no.trim().match(/^(\d{4})-(\d+)$/);
-                  return mm && mm[1] === yearPrefix && parseInt(mm[2], 10) > oldSeq;
+                  if (!mm || mm[1] !== yearPrefix) return false;
+                  const seq = parseInt(mm[2], 10);
+                  if (seq <= oldSeq) return false;
+                  if (newSeqLimit !== null && seq >= newSeqLimit) return false;
+                  return true;
                 })
                 .sort((a, b) => {
                   const sa = parseInt(a.member_no!.trim().split('-')[1], 10);
