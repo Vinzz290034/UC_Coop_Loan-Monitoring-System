@@ -431,7 +431,12 @@ function MembersPageContent() {
       }
 
       if (didShift || field === 'member_no') {
-        await fetchMembers();
+        await fetchMembers(true);
+        if (search || statusFilter || membershipFilter) {
+          api.get('/members', { params: { sortBy } }).then((res) => {
+            if (res.data?.data) setAllMembersSummary(res.data.data);
+          }).catch(() => {});
+        }
       } else {
         setMembers((prev) =>
           prev.map((m) => (m.id === memberId ? { ...m, ...updatedFields } : m))
@@ -462,7 +467,7 @@ function MembersPageContent() {
     return `${baseUrl}${cleanPath}`;
   };
 
-  const fetchMembers = useCallback(async () => {
+  const fetchMembers = useCallback(async (preservePage = false) => {
     try {
       setLoading(true);
       setError(null);
@@ -484,7 +489,9 @@ function MembersPageContent() {
       if (!search && !statusFilter && !membershipFilter) {
         setAllMembersSummary(filteredMembers);
       }
-      setCurrentPage(1);
+      if (!preservePage) {
+        setCurrentPage(1);
+      }
     } catch (err: any) {
       console.error('Error fetching members:', err);
       setError(err.response?.data?.message || 'Failed to retrieve members list.');
