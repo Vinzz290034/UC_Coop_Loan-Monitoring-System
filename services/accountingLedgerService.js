@@ -299,8 +299,12 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     if (/^(cash\s*in\s*vault|cash\s*on\s*hand\s*[-–—]?\s*vault)$/i.test(trimmed)) {
       return resolveBookTitle('Cash in Vault');
     }
-    if (/^(common\s*shares?|share\s*capital(\s*[-–—]?\s*common)?)$/i.test(trimmed)) {
-      return resolveBookTitle('Common Shares - Subscribed & Paid-Up');
+    if (/^(common\s*shares?(\s*[-–—]\s*subscribed\s*(?:&|and)\s*paid\s*[-–—]?\s*up)?|share\s*capital(\s*[-–—]?\s*common)?)$/i.test(trimmed)) {
+      return resolveBookTitle(
+        coaTitleByLower.has('common shares')
+          ? 'Common Shares'
+          : 'Common Shares - Subscribed & Paid-Up'
+      );
     }
     if (/^a\s*\/\s*r\s*[-–—]?\s*insurance$/i.test(trimmed)) {
       return resolveBookTitle('Accounts Receivable - Insurance');
@@ -567,10 +571,10 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       lines: isDebit
         ? [
             { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
-            { account_name: 'Share Capital Equity Adjustment', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
+            { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: 0, credit: amt },
           ]
         : [
-            { account_name: 'Share Capital Equity Adjustment', account_type: 'Equity', normal: 'credit', debit: amt, credit: 0 },
+            { account_name: 'Cash in Vault', account_type: 'Asset', normal: 'debit', debit: amt, credit: 0 },
             { account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: amt },
           ],
     });

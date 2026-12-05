@@ -99,6 +99,7 @@ export default function AccountingPage() {
   const [deletingScTx, setDeletingScTx] = useState<any | null>(null);
   const [scEditDate, setScEditDate] = useState(() => new Date().toISOString().split('T')[0]);
   const [scEditAmount, setScEditAmount] = useState('');
+  const [scEntryType, setScEntryType] = useState<'credit' | 'debit'>('credit');
   const [scEditSubmitting, setScEditSubmitting] = useState(false);
   const [scEditError, setScEditError] = useState<string | null>(null);
 
@@ -544,19 +545,23 @@ export default function AccountingPage() {
               ? 'salary deduction'
               : 'Hand in';
         const refPart = sharePaymentRefNo.trim() ? ` • Ref: ${sharePaymentRefNo.trim()}` : '';
+        const effectiveType = isAdminOrManager ? scEntryType : 'credit';
         await api.post('/accounts/share-capital', {
           member_id: selectedMemberId,
-          transaction_type: 'credit',
+          transaction_type: effectiveType,
           amount: numAmount,
           transaction_date: scEditDate || undefined,
-          payment_method: collectionPaymentMethod,
-          reference_no: sharePaymentRefNo.trim() || undefined,
-          remarks: `Manual Entry (${channelLabel}${refPart})`
+          payment_method: effectiveType === 'credit' ? collectionPaymentMethod : undefined,
+          reference_no: effectiveType === 'credit' ? (sharePaymentRefNo.trim() || undefined) : undefined,
+          remarks: effectiveType === 'debit'
+            ? 'Share Capital Withdrawal'
+            : `Manual Entry (${channelLabel}${refPart})`
         });
       }
       setIsAddScModalOpen(false);
       setEditingScTx(null);
       setScEditAmount('');
+      setScEntryType('credit');
       setSharePaymentRefNo('');
       setSharePaymentMethod('otc');
       loadLedgerData();
@@ -1920,6 +1925,7 @@ export default function AccountingPage() {
                             type="button"
                             onClick={() => {
                               setEditingScTx(null);
+                              setScEntryType('credit');
                               setScEditDate(new Date().toISOString().split('T')[0]);
                               setScEditAmount('');
                               setSharePaymentMethod('otc');
@@ -3911,9 +3917,41 @@ export default function AccountingPage() {
             )}
 
             <form onSubmit={handleUpdateShareTx} className="space-y-3.5 text-xs">
+              {!editingScTx && isAdminOrManager && (
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-neutral-500 mb-1">Entry Type</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setScEntryType('credit')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        scEntryType === 'credit'
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                          : 'bg-surface-container-low dark:bg-surface-container border-outline-variant/60 text-neutral-600 dark:text-neutral-300'
+                      }`}
+                    >
+                      Deposit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScEntryType('debit')}
+                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        scEntryType === 'debit'
+                          ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
+                          : 'bg-surface-container-low dark:bg-surface-container border-outline-variant/60 text-neutral-600 dark:text-neutral-300'
+                      }`}
+                    >
+                      Withdrawal
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase text-neutral-500 mb-1">Transaction Date</label>
+                  <label className="block text-[10px] font-bold uppercase text-neutral-500 mb-1">
+                    {scEntryType === 'debit' && !editingScTx ? 'Withdrawal Date' : 'Transaction Date'}
+                  </label>
                   <input
                     type="date"
                     value={scEditDate}
@@ -3922,7 +3960,14 @@ export default function AccountingPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold uppercase text-neutral-500 mb-1">Amount (₱) *</label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[10px] font-bold uppercase text-neutral-500">Amount (₱) *</label>
+                    {!editingScTx && isAdminOrManager && scEntryType === 'debit' && (
+                      <span className="text-[10px] font-mono font-semibold text-neutral-500">
+                        Bal: {formatCurrency(Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0))}
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     step="0.01"
@@ -3931,12 +3976,29 @@ export default function AccountingPage() {
                     placeholder="0.00"
                     value={scEditAmount}
                     onChange={(e) => setScEditAmount(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    className={`w-full px-3 py-2 rounded-xl border bg-surface-container-low dark:bg-surface-container font-mono font-bold text-on-surface dark:text-white outline-none ${
+                      !editingScTx &&
+                      isAdminOrManager &&
+                      scEntryType === 'debit' &&
+                      (parseFloat(scEditAmount) || 0) > Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0)
+                        ? 'border-rose-500 focus:border-rose-500'
+                        : 'border-outline-variant/60 focus:border-emerald-500'
+                    }`}
                   />
                 </div>
               </div>
 
-              {!editingScTx && (
+              {!editingScTx &&
+                isAdminOrManager &&
+                scEntryType === 'debit' &&
+                (parseFloat(scEditAmount) || 0) > Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0) && (
+                  <div className="p-2.5 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-xl text-[11px] font-semibold">
+                    Insufficient share capital balance. Current balance:{' '}
+                    {formatCurrency(Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0))}
+                  </div>
+                )}
+
+              {!editingScTx && scEntryType === 'credit' && (
                 <>
                   <div className="space-y-2 pt-1">
                     <label className="block text-[10px] font-bold uppercase text-neutral-500">Select Deposit Channel:</label>
@@ -4094,8 +4156,14 @@ export default function AccountingPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={scEditSubmitting}
-                  className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
+                  disabled={
+                    scEditSubmitting ||
+                    (!editingScTx &&
+                      isAdminOrManager &&
+                      scEntryType === 'debit' &&
+                      (parseFloat(scEditAmount) || 0) > Number(shareData?.balance ?? viewingScMember?.total_shared_capital ?? 0))
+                  }
+                  className="px-5 py-2 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                 >
                   {scEditSubmitting ? 'Saving...' : editingScTx ? 'Update Entry' : 'Save Entry'}
                 </button>
