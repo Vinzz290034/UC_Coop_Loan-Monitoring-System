@@ -623,6 +623,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     const isMemberTransfer = /^transfer\s+(to|from)\b/i.test(sc.remarks || '');
     pushBalancedEntry({
       entry_id: `sc-${sc.id}`,
+      member_id: sc.member_id,
       date: dateStr,
       jev_no: sc.invoice_no ? `SC #${sc.invoice_no}` : `SC-${sc.id}`,
       source_type: 'share_capital',
@@ -788,6 +789,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         acc.debit_total = round2(acc.debit_total + line.debit);
         acc.debits.push({
           entry_id: je.entry_id,
+          member_id: je.member_id,
           date: je.date,
           jev_no: je.jev_no,
           payee: je.payee,
@@ -800,6 +802,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         acc.credit_total = round2(acc.credit_total + line.credit);
         acc.credits.push({
           entry_id: je.entry_id,
+          member_id: je.member_id,
           date: je.date,
           jev_no: je.jev_no,
           payee: je.payee,

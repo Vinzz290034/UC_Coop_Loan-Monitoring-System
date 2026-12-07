@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState, useCallback, useRef } from 'react';
+import React, { useEffect, useState, useCallback, useRef, Suspense } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import api from '@/lib/api';
 import BackButton from '@/components/BackButton';
 import { useAuth } from '@/context/AuthContext';
@@ -47,8 +48,18 @@ import {
   Check
 } from 'lucide-react';
 
-export default function AccountingPage() {
+function AccountingPageContent() {
   const { user } = useAuth();
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const fromReportParam = searchParams?.get('fromReport');
+  const returnAccountParam = searchParams?.get('returnAccount') || '';
+  const returnYearParam = searchParams?.get('year') || '';
+  const returnMonthParam = searchParams?.get('month') || '';
+  const deepLinkMemberId = searchParams?.get('memberId') || '';
+  const deepLinkSearch = searchParams?.get('search') || '';
+  const deepLinkTab = searchParams?.get('tab');
+  const restoredDeepLinkRef = useRef<string | null>(null);
   const isAdmin = user?.role === 'admin';
   const isAdminOrManager = user?.role === 'admin' || user?.role === 'staff';
 
@@ -276,6 +287,45 @@ export default function AccountingPage() {
       loadAllShareCapitalSummary();
     }
   }, [isAdminOrManager, activeTab, loadAllShareCapitalSummary]);
+
+  useEffect(() => {
+    if (deepLinkTab === 'share_capital') {
+      setActiveTab('share_capital');
+    } else if (deepLinkTab === 'savings' || deepLinkTab === 'dividend') {
+      setActiveTab(deepLinkTab);
+    }
+  }, [deepLinkTab]);
+
+  useEffect(() => {
+    const deepKey = `${deepLinkMemberId}::${deepLinkSearch}`;
+    if ((!deepLinkMemberId && !deepLinkSearch) || restoredDeepLinkRef.current === deepKey) return;
+    if (scSummaryRows.length === 0) return;
+
+    let match: any = null;
+    if (deepLinkMemberId) {
+      match = scSummaryRows.find((m: any) => String(m.id) === String(deepLinkMemberId));
+    }
+    if (!match && deepLinkSearch) {
+      const q = deepLinkSearch.trim().toLowerCase();
+      match = scSummaryRows.find((m: any) => {
+        const full1 = `${m.first_name || ''} ${m.middle_name || ''} ${m.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+        const full2 = `${m.first_name || ''} ${m.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
+        const rev = `${m.last_name || ''}, ${m.first_name || ''}`.toLowerCase();
+        return full1 === q || full2 === q || rev === q || full1.includes(q) || rev.includes(q);
+      });
+    }
+
+    restoredDeepLinkRef.current = deepKey;
+    if (deepLinkSearch) {
+      setScSearch(deepLinkSearch);
+    }
+    if (match) {
+      setSelectedMemberId(String(match.id));
+      const yr = returnYearParam && !isNaN(Number(returnYearParam)) ? Number(returnYearParam) : 'all';
+      setScModalYear(yr);
+      setViewingScMember(match);
+    }
+  }, [deepLinkMemberId, deepLinkSearch, returnYearParam, scSummaryRows]);
 
   useEffect(() => {
     setScPage(1);
@@ -890,8 +940,25 @@ export default function AccountingPage() {
     <div className="space-y-6 animate-micro-elevate">
       {/* Top Header & Actions */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <BackButton href="/dashboard">Back to Overview</BackButton>
+          {fromReportParam === 'general_ledger' && (
+            <button
+              type="button"
+              onClick={() => {
+                const p = new URLSearchParams();
+                p.set('tab', 'general_ledger');
+                if (returnYearParam) p.set('year', returnYearParam);
+                if (returnMonthParam) p.set('month', returnMonthParam);
+                if (returnAccountParam) p.set('tAccount', returnAccountParam);
+                router.push(`/dashboard/bank-recon?${p.toString()}`);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/70 dark:hover:bg-emerald-900/80 text-emerald-800 dark:text-emerald-300 font-bold text-xs border border-emerald-300 dark:border-emerald-700 shadow-2xs transition-all cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back to General Ledger{returnAccountParam ? ` (${returnAccountParam})` : ''}</span>
+            </button>
+          )}
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-end sm:self-auto">
@@ -4387,5 +4454,13 @@ export default function AccountingPage() {
         document.body
       )}
     </div>
+  );
+}
+
+export default function AccountingPage() {
+  return (
+    <Suspense fallback={<div className="p-6"><SkeletonTable rows={8} /></div>}>
+      <AccountingPageContent />
+    </Suspense>
   );
 }

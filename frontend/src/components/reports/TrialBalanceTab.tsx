@@ -19,6 +19,7 @@ interface TrialBalanceRow {
 
 interface TAccountPosting {
   entry_id?: string;
+  member_id?: string | number;
   date: string;
   jev_no: string;
   payee?: string;
@@ -225,6 +226,8 @@ export default function TrialBalanceTab({
 
       if (p.source_type === 'share_capital') {
         baseParams.set('tab', 'share_capital');
+        if (p.member_id) baseParams.set('memberId', String(p.member_id));
+        if (p.payee) baseParams.set('search', p.payee);
         router.push(`/dashboard/accounting?${baseParams.toString()}`);
         return;
       }
