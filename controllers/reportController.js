@@ -3722,6 +3722,25 @@ export const getFinancialStatementReport = async (req, res, next) => {
         if (Array.isArray(rc.locker_deposit_transactions)) {
           stores.locker_deposit_payable.transactions.push(...rc.locker_deposit_transactions);
         }
+        // Standard Accounting for Merchandise Inventory - Type C:
+        // Add Revolving Fund Type C purchases (+), deduct Sales Registry Type C Cost of Goods Sold (-)
+        for (let m = 0; m < 12; m++) {
+          const mLfPurchase = rcAt('type_c_lf_purchases', m);
+          const mCogs = rcAt('type_c_cogs', m);
+          const netDelta = Math.round((mLfPurchase - mCogs) * 100) / 100;
+          if (Math.abs(netDelta) > 0.004) {
+            for (let cm = m; cm < 12; cm++) {
+              stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + netDelta) * 100) / 100;
+              stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - netDelta) * 100) / 100;
+            }
+          }
+        }
+        if (Array.isArray(rc.type_c_lf_purchase_transactions)) {
+          stores.inv_type_c.transactions.push(...rc.type_c_lf_purchase_transactions);
+        }
+        if (Array.isArray(rc.type_c_cogs_transactions)) {
+          stores.inv_type_c.transactions.push(...rc.type_c_cogs_transactions);
+        }
       }
 
       // Link CIB - BDO and CIB - METROBANK directly to each month's ending balance from Bank Recon
@@ -3833,11 +3852,11 @@ export const getFinancialStatementReport = async (req, res, next) => {
         ? 'inv_type_c'
         : (cvMonthIdx >= 9 ? rawMatchedInv : null);
       if (matchedBuiltinInv === 'inv_type_c') {
-        const deductAmt = Math.abs(amt);
-        stores.inv_type_c.transactions.push({ ...tx, amount: -deductAmt });
+        const addAmt = Math.abs(amt);
+        stores.inv_type_c.transactions.push({ ...tx, amount: addAmt });
         for (let cm = cvMonthIdx; cm < 12; cm++) {
-          stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - deductAmt) * 100) / 100;
-          stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + deductAmt) * 100) / 100;
+          stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + addAmt) * 100) / 100;
+          stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - addAmt) * 100) / 100;
         }
       } else if (matchedBuiltinInv) {
         stores[matchedBuiltinInv].transactions.push(tx);
@@ -3859,10 +3878,10 @@ export const getFinancialStatementReport = async (req, res, next) => {
           const builtinKey = matchBuiltinInventoryKey(detLower);
           if (builtinKey) {
             if (builtinKey === 'inv_type_c' && matchedBuiltinInv !== 'inv_type_c') {
-              stores.inv_type_c.transactions.push({ ...tx, amount: -detAmt, particulars: detAcc });
+              stores.inv_type_c.transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
               for (let cm = cvMonthIdx; cm < 12; cm++) {
-                stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - detAmt) * 100) / 100;
-                stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + detAmt) * 100) / 100;
+                stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + detAmt) * 100) / 100;
+                stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - detAmt) * 100) / 100;
               }
             } else if (builtinKey !== 'inv_type_c' && d.getMonth() >= 9 && !matchedBuiltinInv) {
               stores[builtinKey].transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
@@ -4703,6 +4722,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const serviceLockerRent = newStore();
     const serviceKeyDuplicate = newStore();
     const lockerDeposits = newStore();
+    const typeCCogs = zeros();
+    const typeCCogsTxs = [];
+    const typeCLfPurchases = zeros();
+    const typeCLfPurchaseTxs = [];
     const serviceTypeAB = newStore();
     const serviceGala = newStore();
     const serviceBsname = newStore();
@@ -4863,6 +4886,23 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
               particulars: `${itName || 'Merchandise'}${descPart}`
             });
           }
+          if (!isSvc && which === 'current' && /type\s*c/i.test(`${itName} ${it.description || ''}`)) {
+            const itemCost = Math.round((q * cp) * 100) / 100;
+            const itemMonthIdx = cDate.getMonth();
+            if (itemCost > 0 && itemMonthIdx >= 0 && itemMonthIdx <= 11) {
+              typeCCogs[itemMonthIdx] += itemCost;
+              typeCCogsTxs.push({
+                date: cDate.toISOString().split('T')[0],
+                month: itemMonthIdx + 1,
+                year: targetYear,
+                payee: col.payor_name || col.payee || 'Store Sale (COGS)',
+                particulars: `Cost of Sales — ${itName}${it.description ? ` (${it.description})` : ''} (Qty ${q} × ₱${cp.toFixed(2)})`,
+                voucher_no: col.or_number ? `OR #${col.or_number}` : 'COGS',
+                source: 'sales_registry',
+                amount: -itemCost
+              });
+            }
+          }
         });
         if (hasMerch || hasSvc) {
           return;
@@ -4967,7 +5007,11 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       cetf_remittance: zeros(),
       deposit_refunds: zeros(),
       locker_deposits: lockerDeposits.current,
-      locker_deposit_transactions: lockerDeposits.transactions
+      locker_deposit_transactions: lockerDeposits.transactions,
+      type_c_cogs: typeCCogs,
+      type_c_cogs_transactions: typeCCogsTxs,
+      type_c_lf_purchases: typeCLfPurchases,
+      type_c_lf_purchase_transactions: typeCLfPurchaseTxs
     };
 
     // Direct costs of running store services stay in Cost of Sales & Services
@@ -5055,6 +5099,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         if (isInventoryPurchase(acc, cat)) {
           cogsStore[which][mIdx] += amt;
           if (tx) cogsStore.transactions.push(tx);
+          if (which === 'current' && tx && tx.lf_no && /type\s*c/i.test(`${acc} ${rec.particulars || ''}`)) {
+            typeCLfPurchases[mIdx] += amt;
+            typeCLfPurchaseTxs.push({ ...tx, amount: amt });
+          }
           return;
         }
 
