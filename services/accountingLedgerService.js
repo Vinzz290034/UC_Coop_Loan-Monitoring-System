@@ -26,7 +26,7 @@ export const OPENING_BASELINE = {
   ar_insurance: { label: 'Accounts Receivable - Insurance', type: 'Asset', normal: 'debit', cur: 3300.00, prev: 0.00 },
   ar_uc: { label: 'Accounts Receivable - UC', type: 'Asset', normal: 'debit', cur: 0.00, prev: 134781.00 },
   rec_members: { label: 'Accounts Receivable - Members', type: 'Asset', normal: 'debit', cur: 12124.50, prev: 0.00 },
-  inv_type_c: { label: 'Merchandise Inventory - Type C', type: 'Asset', normal: 'debit', cur: 805739.00, prev: 0.00 },
+  inv_type_c: { label: 'Merchandise Inventory - Type C', type: 'Asset', normal: 'debit', cur: 805739.00, prev: 805739.00 },
   inv_rice: { label: 'Merchandise Inventory - Rice', type: 'Asset', normal: 'debit', cur: 27735.50, prev: 3101.00 },
   inv_pe: { label: 'Merchandise Inventory - PE Uniform', type: 'Asset', normal: 'debit', cur: 58762.60, prev: 0.00 },
   inv_ppe: { label: 'Merchandise Inventory - PPE', type: 'Asset', normal: 'debit', cur: 109590.36, prev: 0.00 },

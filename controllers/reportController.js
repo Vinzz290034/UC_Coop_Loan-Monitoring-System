@@ -3455,7 +3455,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       ar_insurance: { cur: 3300.00, prev: 0.00 },
       ar_uc: { cur: 0.00, prev: 134781.00 },
       rec_members: { cur: 12124.50, prev: 0.00 },
-      inv_type_c: { cur: 805739.00, prev: 0.00 },
+      inv_type_c: { cur: 805739.00, prev: 805739.00 },
       inv_rice: { cur: 27735.50, prev: 3101.00 },
       inv_pe: { cur: 58762.60, prev: 0.00 },
       inv_ppe: { cur: 109590.36, prev: 0.00 },
@@ -3596,7 +3596,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
         initPrev = 0;
       }
 
-      const isInventoryKey = Object.prototype.hasOwnProperty.call(INVENTORY_LABELS, key);
+      const isInventoryKey = Object.prototype.hasOwnProperty.call(INVENTORY_LABELS, key) && key !== 'inv_type_c';
       const currentArr = isInventoryKey
         ? Array.from({ length: 12 }, (_, m) => (m >= 9 ? initCur : 0))
         : Array(12).fill(initCur);
@@ -3617,7 +3617,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
             month: 1,
             year: targetYear,
             payee: `Audited Opening Balance (Jan 1, ${targetYear})`,
-            particulars: `${BASELINE_LABELS[key] || key} — Beginning Balance`,
+            particulars: `${INVENTORY_LABELS[key] || BASELINE_LABELS[key] || key} — Beginning Balance`,
             voucher_no: 'BEG-BAL',
             source: 'baseline',
             amount: Math.round(initCur * 100) / 100
@@ -3827,8 +3827,18 @@ export const getFinancialStatementReport = async (req, res, next) => {
         return null;
       };
 
-      const matchedBuiltinInv = d.getMonth() >= 9 ? matchBuiltinInventoryKey(text) : null;
-      if (matchedBuiltinInv) {
+      const rawMatchedInv = matchBuiltinInventoryKey(text);
+      const matchedBuiltinInv = rawMatchedInv === 'inv_type_c'
+        ? 'inv_type_c'
+        : (d.getMonth() >= 9 ? rawMatchedInv : null);
+      if (matchedBuiltinInv === 'inv_type_c') {
+        const deductAmt = Math.abs(amount);
+        stores.inv_type_c.transactions.push({ ...tx, amount: -deductAmt });
+        for (let cm = mIdx; cm < 12; cm++) {
+          stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - deductAmt) * 100) / 100;
+          stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + deductAmt) * 100) / 100;
+        }
+      } else if (matchedBuiltinInv) {
         stores[matchedBuiltinInv].transactions.push(tx);
       }
 
@@ -3847,7 +3857,13 @@ export const getFinancialStatementReport = async (req, res, next) => {
 
           const builtinKey = matchBuiltinInventoryKey(detLower);
           if (builtinKey) {
-            if (d.getMonth() >= 9 && !matchedBuiltinInv) {
+            if (builtinKey === 'inv_type_c' && matchedBuiltinInv !== 'inv_type_c') {
+              stores.inv_type_c.transactions.push({ ...tx, amount: -detAmt, particulars: detAcc });
+              for (let cm = mIdx; cm < 12; cm++) {
+                stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - detAmt) * 100) / 100;
+                stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + detAmt) * 100) / 100;
+              }
+            } else if (builtinKey !== 'inv_type_c' && d.getMonth() >= 9 && !matchedBuiltinInv) {
               stores[builtinKey].transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
             }
             return;
