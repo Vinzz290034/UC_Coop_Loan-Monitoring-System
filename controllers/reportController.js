@@ -1892,7 +1892,8 @@ export const getLoanProductsReport = async (req, res, next) => {
       cvLoansResult,
       stlItemsResult,
       collectionsResult,
-      loanPaymentsResult
+      loanPaymentsResult,
+      billingSheetsResult
     ] = await Promise.all([
       pool.query(`
         SELECT 
@@ -1973,8 +1974,16 @@ export const getLoanProductsReport = async (req, res, next) => {
           GROUP BY loan_payment_id
         ) alloc ON alloc.loan_payment_id = lp.id
         WHERE l.status IN ('disbursed', 'active', 'approved', 'fully_paid')
-      `)
+      `),
+      pool.query(`SELECT collection_id, rows FROM collection_billing_sheets`).catch(() => ({ rows: [] }))
     ]);
+
+    const billingSheetsByColId = new Map();
+    for (const bs of (billingSheetsResult?.rows || [])) {
+      if (bs.collection_id && Array.isArray(bs.rows) && bs.rows.length > 0) {
+        billingSheetsByColId.set(String(bs.collection_id), bs.rows);
+      }
+    }
 
     const productStats = {};
     const ensureProductStat = (pName) => {
@@ -2392,7 +2401,70 @@ export const getLoanProductsReport = async (req, res, next) => {
       const topFines = parseFloat(col.fines_amount) || 0;
 
       const billingAmt = parseFloat(col.billing_amount) || 0;
-      if (billingAmt > 0) {
+      const sheetRows = billingSheetsByColId.get(String(col.id));
+      if (Array.isArray(sheetRows) && sheetRows.length > 0) {
+        const sheetBuckets = {
+          'Salary Loan': { p: 0, i: 0, f: 0 },
+          'Calamity Loan': { p: 0, i: 0, f: 0 },
+          'Emergency Loan': { p: 0, i: 0, f: 0 },
+          'Cash Express': { p: 0, i: 0, f: 0 },
+          'Special Occasion': { p: 0, i: 0, f: 0 },
+          'Utility Loan': { p: 0, i: 0, f: 0 },
+          'Petty Cash': { p: 0, i: 0, f: 0 },
+        };
+        let sheetShareCap = 0;
+        let hasAnySheetAmount = false;
+
+        for (const r of sheetRows) {
+          const addB = (prod, pVal, iVal, fVal = 0) => {
+            const pv = parseFloat(pVal) || 0;
+            const iv = parseFloat(iVal) || 0;
+            const fv = parseFloat(fVal) || 0;
+            if (pv > 0 || iv > 0 || fv > 0) hasAnySheetAmount = true;
+            sheetBuckets[prod].p += pv;
+            sheetBuckets[prod].i += iv;
+            sheetBuckets[prod].f += fv;
+          };
+          addB('Salary Loan', r?.reg, r?.int_reg, r?.fines);
+          addB('Calamity Loan', r?.calamity, r?.int_calamity);
+          addB('Emergency Loan', r?.emer, r?.int_emer);
+          addB('Cash Express', r?.ce, r?.int_ce);
+          addB('Special Occasion', r?.so, r?.int_so);
+          addB('Utility Loan', r?.utility, r?.int_utility);
+          addB('Petty Cash', r?.petty_cash, r?.int_petty_cash);
+
+          if (r?.custom && typeof r.custom === 'object') {
+            for (const [k, v] of Object.entries(r.custom)) {
+              const nv = parseFloat(v) || 0;
+              if (nv > 0 && /share/i.test(k)) {
+                sheetShareCap += nv;
+                hasAnySheetAmount = true;
+              }
+            }
+          }
+        }
+
+        if (hasAnySheetAmount) {
+          for (const [prodName, vals] of Object.entries(sheetBuckets)) {
+            if (vals.p > 0 || vals.i > 0 || vals.f > 0) {
+              recordLoanInflow(prodName, cDate, vals.p, vals.i, vals.f, {
+                or_no: col.or_no,
+                member_name: col.payor_name || 'University of Cebu',
+                source: 'Collection (UC Billing)'
+              });
+            }
+          }
+          if (sheetShareCap > 0) {
+            addOtherTrackerAmount('shared_capital', cDate, sheetShareCap);
+          }
+        } else if (billingAmt > 0) {
+          recordLoanInflow('Salary Loan', cDate, billingAmt, 0, 0, {
+            or_no: col.or_no,
+            member_name: col.payor_name || 'University of Cebu',
+            source: 'Collection (UC Billing)'
+          });
+        }
+      } else if (billingAmt > 0) {
         recordLoanInflow('Salary Loan', cDate, billingAmt, 0, 0, {
           or_no: col.or_no,
           member_name: col.payor_name || 'University of Cebu',

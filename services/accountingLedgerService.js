@@ -177,7 +177,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
   const targetYear = Number(year) || new Date().getFullYear();
   const targetMonth = month ? Number(month) : null;
 
-  const [coaRes, cvRes, colRes, rfRes, scRes, manualRes, manualLinesRes] = await Promise.all([
+  const [coaRes, cvRes, colRes, rfRes, scRes, manualRes, manualLinesRes, billingSheetRes] = await Promise.all([
     pool.query('SELECT account_type, account_title FROM chart_of_accounts').catch(() => ({ rows: [] })),
     pool.query(`
       SELECT id, voucher_no, voucher_date, payee, particulars, folder_name, details, amount, status
@@ -220,7 +220,15 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       FROM manual_journal_lines
       ORDER BY id ASC
     `),
+    pool.query(`SELECT collection_id, rows FROM collection_billing_sheets`).catch(() => ({ rows: [] })),
   ]);
+
+  const billingSheetsByColId = new Map();
+  for (const bs of (billingSheetRes?.rows || [])) {
+    if (bs.collection_id && Array.isArray(bs.rows) && bs.rows.length > 0) {
+      billingSheetsByColId.set(String(bs.collection_id), bs.rows);
+    }
+  }
 
   const coaTypeMap = new Map();
   const coaTitleByLower = new Map();
@@ -489,6 +497,57 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     if (pa > 0 && col.other_category) {
       lines.push({ account_name: col.other_category, debit: 0, credit: pa });
       credited += pa;
+    }
+    const billingSheetRows = billingSheetsByColId.get(String(col.id));
+    if (credited === 0 && Array.isArray(billingSheetRows) && billingSheetRows.length > 0) {
+      const sheetTotals = {
+        'Loans Receivable - Regular': 0,
+        'Loans Receivable - Calamity': 0,
+        'Loans Receivable - Emergency': 0,
+        'Loans Receivable - Cash Express': 0,
+        'Loans Receivable - Special Occasion': 0,
+        'Loans Receivable - Utility': 0,
+        'Loans Receivable - Petty Cash': 0,
+        'Interest Received': 0,
+        'Fines & Penalties': 0,
+        'Fixed Deposits': 0,
+      };
+      const customTotals = {};
+      for (const r of billingSheetRows) {
+        sheetTotals['Loans Receivable - Regular'] += parseFloat(r?.reg) || 0;
+        sheetTotals['Loans Receivable - Calamity'] += parseFloat(r?.calamity) || 0;
+        sheetTotals['Loans Receivable - Emergency'] += parseFloat(r?.emer) || 0;
+        sheetTotals['Loans Receivable - Cash Express'] += parseFloat(r?.ce) || 0;
+        sheetTotals['Loans Receivable - Special Occasion'] += parseFloat(r?.so) || 0;
+        sheetTotals['Loans Receivable - Utility'] += parseFloat(r?.utility) || 0;
+        sheetTotals['Loans Receivable - Petty Cash'] += parseFloat(r?.petty_cash) || 0;
+        sheetTotals['Interest Received'] +=
+          (parseFloat(r?.int_reg) || 0) +
+          (parseFloat(r?.int_calamity) || 0) +
+          (parseFloat(r?.int_emer) || 0) +
+          (parseFloat(r?.int_ce) || 0) +
+          (parseFloat(r?.int_so) || 0) +
+          (parseFloat(r?.int_utility) || 0) +
+          (parseFloat(r?.int_petty_cash) || 0);
+        sheetTotals['Fines & Penalties'] += parseFloat(r?.fines) || 0;
+        sheetTotals['Fixed Deposits'] += parseFloat(r?.fixed_deposit) || 0;
+        if (r?.custom && typeof r.custom === 'object') {
+          for (const [k, v] of Object.entries(r.custom)) {
+            const nv = parseFloat(v) || 0;
+            if (nv > 0) {
+              const accLabel = /share/i.test(k) ? 'Common Shares - Subscribed & Paid-Up' : k;
+              customTotals[accLabel] = (customTotals[accLabel] || 0) + nv;
+            }
+          }
+        }
+      }
+      for (const [accName, rawSum] of Object.entries({ ...sheetTotals, ...customTotals })) {
+        const val = round2(rawSum);
+        if (val > 0) {
+          lines.push({ account_name: accName, debit: 0, credit: val });
+          credited += val;
+        }
+      }
     }
     if (Array.isArray(col.items) && col.items.length > 0) {
       for (const it of col.items) {
