@@ -4886,13 +4886,14 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
               particulars: `${itName || 'Merchandise'}${descPart}`
             });
           }
-          if (!isSvc && which === 'current' && /type\s*c/i.test(`${itName} ${it.description || ''}`)) {
+          if (!isSvc && /type\s*c/i.test(`${itName} ${it.description || ''}`)) {
+            const cDateObj = cDate ? new Date(cDate) : null;
             const itemCost = Math.round((q * cp) * 100) / 100;
-            const itemMonthIdx = cDate.getMonth();
-            if (itemCost > 0 && itemMonthIdx >= 0 && itemMonthIdx <= 11) {
+            if (cDateObj && !isNaN(cDateObj.getTime()) && cDateObj.getFullYear() === targetYear && itemCost > 0) {
+              const itemMonthIdx = cDateObj.getMonth();
               typeCCogs[itemMonthIdx] += itemCost;
               typeCCogsTxs.push({
-                date: cDate.toISOString().split('T')[0],
+                date: cDateObj.toISOString().split('T')[0],
                 month: itemMonthIdx + 1,
                 year: targetYear,
                 payee: col.payor_name || col.payee || 'Store Sale (COGS)',
