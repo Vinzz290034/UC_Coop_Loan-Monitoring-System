@@ -228,9 +228,9 @@ function AccountingPageContent() {
         const response = await api.get('/members');
         const list = response.data.data || [];
         setMembers(list);
-        if (list.length > 0) {
-          setSelectedMemberId(list[0].id.toString());
-          setModalMemberId(list[0].id.toString());
+        if (list.length > 0 && !deepLinkMemberId && !deepLinkSearch) {
+          setSelectedMemberId((prev) => prev || list[0].id.toString());
+          setModalMemberId((prev) => prev || list[0].id.toString());
         }
       } catch (err) {
         console.error('Error preloading member list:', err);
@@ -307,12 +307,13 @@ function AccountingPageContent() {
     }
     if (!match && deepLinkSearch) {
       const q = deepLinkSearch.trim().toLowerCase();
-      match = scSummaryRows.find((m: any) => {
+      const nameMatches = scSummaryRows.filter((m: any) => {
         const full1 = `${m.first_name || ''} ${m.middle_name || ''} ${m.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
         const full2 = `${m.first_name || ''} ${m.last_name || ''}`.replace(/\s+/g, ' ').trim().toLowerCase();
         const rev = `${m.last_name || ''}, ${m.first_name || ''}`.toLowerCase();
         return full1 === q || full2 === q || rev === q || full1.includes(q) || rev.includes(q);
       });
+      match = nameMatches.find((m: any) => (Number(m.tx_count) || 0) > 0) || nameMatches[0] || null;
     }
 
     restoredDeepLinkRef.current = deepKey;
