@@ -564,7 +564,7 @@ const REVOLVING_FUND_ACCOUNT_OPTIONS = [
   'Wages'
 ].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 
-const REPLENISHMENT_ACCOUNT_OPTIONS = Array.from(new Set([
+export const REPLENISHMENT_ACCOUNT_OPTIONS = Array.from(new Set([
   ...PETTY_CASH_ACCOUNT_OPTIONS,
   ...MERCHANDISE_ACCOUNT_OPTIONS,
   ...OPERATION_EXPENSE_ACCOUNT_OPTIONS,
@@ -835,7 +835,7 @@ const getCategoryForAccount = (acct: string, categoryMap?: Record<string, string
   return 'Operation';
 };
 
-function ReplenishmentAccountDropdown({
+export function ReplenishmentAccountDropdown({
   value,
   onChange,
   options = REPLENISHMENT_ACCOUNT_OPTIONS,

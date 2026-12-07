@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { formatPayeeName } from './UnifiedCvLfPrintModal';
 import { useAuth } from '@/context/AuthContext';
 import { createPortal } from 'react-dom';
+import { ReplenishmentAccountDropdown, REPLENISHMENT_ACCOUNT_OPTIONS } from '../disbursement/DisbursementContent';
 import api from '@/lib/api';
 import {
   Search,
@@ -236,6 +237,100 @@ export default function LoanVouchersTab({
     approved_by: ''
   });
   const [editCvRows, setEditCvRows] = useState<{ description: string; debit: string; credit: string }[]>([]);
+  const [bookAccountOptions, setBookAccountOptions] = useState<string[]>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('rf_custom_accounts');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return REPLENISHMENT_ACCOUNT_OPTIONS;
+  });
+  const [bookAccountCategoryMap, setBookAccountCategoryMap] = useState<Record<string, string>>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const saved = localStorage.getItem('rf_account_categories');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch {}
+    }
+    return {};
+  });
+
+  useEffect(() => {
+    let active = true;
+    const loadBookAccounts = async () => {
+      try {
+        const [coaRes, rfRes] = await Promise.all([
+          api.get('/reports/chart-of-accounts').catch(() => null),
+          api.get('/revolving-funds/accounts').catch(() => null)
+        ]);
+        if (!active) return;
+
+        const catMap: Record<string, string> = {};
+        const rfNames: string[] = [];
+        if (rfRes?.data?.success && Array.isArray(rfRes.data.data)) {
+          for (const item of rfRes.data.data) {
+            const name = typeof item === 'string' ? item : item.name;
+            const cat = typeof item === 'string' ? '' : item.category;
+            if (name) {
+              rfNames.push(name);
+              if (cat) catMap[name.toLowerCase()] = cat;
+            }
+          }
+        }
+
+        const coaAccounts = coaRes?.data?.success && Array.isArray(coaRes.data.accounts) ? coaRes.data.accounts : [];
+        const seen = new Set<string>();
+        const merged: string[] = [];
+        const addName = (raw: string) => {
+          const clean = String(raw || '').trim();
+          if (!clean) return;
+          const key = clean.toLowerCase();
+          if (!seen.has(key)) {
+            seen.add(key);
+            merged.push(clean);
+          }
+        };
+
+        for (const row of coaAccounts) {
+          if (row?.account_title) addName(row.account_title);
+        }
+        if (merged.length === 0) {
+          for (const def of REPLENISHMENT_ACCOUNT_OPTIONS) addName(def);
+          for (const rf of rfNames) addName(rf);
+        }
+
+        merged.sort((a, b) => a.localeCompare(b));
+        if (merged.length > 0) setBookAccountOptions(merged);
+        if (Object.keys(catMap).length > 0) setBookAccountCategoryMap(prev => ({ ...prev, ...catMap }));
+      } catch {
+        // Keep fallback options
+      }
+    };
+    loadBookAccounts();
+    return () => { active = false; };
+  }, []);
+
+  const handleAddBookAccount = useCallback(async (name: string, category: string, bookType?: string) => {
+    const clean = name.trim();
+    if (!clean) return;
+    setBookAccountOptions(prev => {
+      if (prev.some(a => a.trim().toLowerCase() === clean.toLowerCase())) return prev;
+      return [...prev, clean].sort((a, b) => a.localeCompare(b));
+    });
+    setBookAccountCategoryMap(prev => ({ ...prev, [clean.toLowerCase()]: category || 'Operation' }));
+    try {
+      await api.post('/revolving-funds/accounts', { name: clean, category: category || 'Operation', bookType });
+    } catch {
+      // Quietly ignore if offline/duplicate
+    }
+  }, []);
 
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -1596,17 +1691,20 @@ export default function LoanVouchersTab({
                 <div className="space-y-2">
                   {editCvRows.map((row, idx) => (
                     <div key={idx} className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        placeholder="Account name / Description"
-                        value={row.description}
-                        onChange={e => {
-                          const updated = [...editCvRows];
-                          updated[idx].description = e.target.value;
-                          setEditCvRows(updated);
-                        }}
-                        className="flex-1 px-3 py-2 rounded-xl bg-surface-container-low dark:bg-surface-container border border-outline-variant/60"
-                      />
+                      <div className="flex-1 min-w-0">
+                        <ReplenishmentAccountDropdown
+                          value={row.description}
+                          onChange={val => {
+                            const updated = [...editCvRows];
+                            updated[idx].description = val;
+                            setEditCvRows(updated);
+                          }}
+                          options={bookAccountOptions}
+                          categoryMap={bookAccountCategoryMap}
+                          onAddAccount={handleAddBookAccount}
+                          placeholder="Book of Accounts"
+                        />
+                      </div>
                       <input
                         type="number"
                         placeholder="Debit ₱"
