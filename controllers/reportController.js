@@ -3827,14 +3827,15 @@ export const getFinancialStatementReport = async (req, res, next) => {
         return null;
       };
 
+      const cvMonthIdx = d.getMonth();
       const rawMatchedInv = matchBuiltinInventoryKey(text);
       const matchedBuiltinInv = rawMatchedInv === 'inv_type_c'
         ? 'inv_type_c'
-        : (d.getMonth() >= 9 ? rawMatchedInv : null);
+        : (cvMonthIdx >= 9 ? rawMatchedInv : null);
       if (matchedBuiltinInv === 'inv_type_c') {
-        const deductAmt = Math.abs(amount);
+        const deductAmt = Math.abs(amt);
         stores.inv_type_c.transactions.push({ ...tx, amount: -deductAmt });
-        for (let cm = mIdx; cm < 12; cm++) {
+        for (let cm = cvMonthIdx; cm < 12; cm++) {
           stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - deductAmt) * 100) / 100;
           stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + deductAmt) * 100) / 100;
         }
@@ -3859,7 +3860,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           if (builtinKey) {
             if (builtinKey === 'inv_type_c' && matchedBuiltinInv !== 'inv_type_c') {
               stores.inv_type_c.transactions.push({ ...tx, amount: -detAmt, particulars: detAcc });
-              for (let cm = mIdx; cm < 12; cm++) {
+              for (let cm = cvMonthIdx; cm < 12; cm++) {
                 stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) - detAmt) * 100) / 100;
                 stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) + detAmt) * 100) / 100;
               }
