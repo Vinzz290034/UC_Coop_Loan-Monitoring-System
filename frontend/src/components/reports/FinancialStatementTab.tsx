@@ -266,6 +266,19 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
       return;
     }
 
+    if (t.source === 'sales_registry' || t.source === 'collection' || t.or_no) {
+      const searchVal = t.or_no || t.payee;
+      const params = new URLSearchParams();
+      if (t.source === 'sales_registry') params.set('tab', 'sales_services');
+      if (searchVal) params.set('search', searchVal);
+      params.set('fromReport', 'financial_statement');
+      if (selectedLineModal?.title) params.set('returnAccount', selectedLineModal.title);
+      params.set('returnSubView', String(lineModalMonthFilter));
+      params.set('year', String(year));
+      router.push(`/dashboard/collection?${params.toString()}`);
+      return;
+    }
+
     if (t.source === 'check_voucher' || t.voucher_no || t.voucher_id) {
       const params = new URLSearchParams();
       params.set('tab', 'summary');
@@ -288,18 +301,6 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
       params.set('returnSubView', String(lineModalMonthFilter));
       params.set('year', String(year));
       router.push(`/dashboard/disbursement?${params.toString()}`);
-      return;
-    }
-
-    if (t.source === 'collection' || t.or_no) {
-      const searchVal = t.or_no || t.payee;
-      const params = new URLSearchParams();
-      if (searchVal) params.set('search', searchVal);
-      params.set('fromReport', 'financial_statement');
-      if (selectedLineModal?.title) params.set('returnAccount', selectedLineModal.title);
-      params.set('returnSubView', String(lineModalMonthFilter));
-      params.set('year', String(year));
-      router.push(`/dashboard/collection?${params.toString()}`);
       return;
     }
 

@@ -3456,17 +3456,17 @@ export const getFinancialStatementReport = async (req, res, next) => {
       ar_uc: { cur: 0.00, prev: 134781.00 },
       rec_members: { cur: 12124.50, prev: 0.00 },
       inv_type_c: { cur: 805739.00, prev: 805739.00 },
-      inv_rice: { cur: 27735.50, prev: 3101.00 },
-      inv_pe: { cur: 58762.60, prev: 0.00 },
-      inv_ppe: { cur: 109590.36, prev: 0.00 },
-      inv_accessories: { cur: 53305.30, prev: 0.00 },
-      inv_soap: { cur: 2700.00, prev: 0.00 },
-      inv_type_ab: { cur: 2750.00, prev: 0.00 },
-      inv_rotc: { cur: 60880.00, prev: 0.00 },
-      inv_gala: { cur: 90920.00, prev: 0.00 },
-      inv_hardbound: { cur: 1750.00, prev: 0.00 },
-      inv_plotting: { cur: 5500.00, prev: 0.00 },
-      inv_bsname: { cur: 133300.00, prev: 0.00 },
+      inv_rice: { cur: 27735.50, prev: 27735.50 },
+      inv_pe: { cur: 58762.60, prev: 58762.60 },
+      inv_ppe: { cur: 109590.36, prev: 109590.36 },
+      inv_accessories: { cur: 53305.30, prev: 53305.30 },
+      inv_soap: { cur: 2700.00, prev: 2700.00 },
+      inv_type_ab: { cur: 2750.00, prev: 2750.00 },
+      inv_rotc: { cur: 60880.00, prev: 60880.00 },
+      inv_gala: { cur: 90920.00, prev: 90920.00 },
+      inv_hardbound: { cur: 1750.00, prev: 1750.00 },
+      inv_plotting: { cur: 5500.00, prev: 5500.00 },
+      inv_bsname: { cur: 133300.00, prev: 133300.00 },
       inv_net_movement: { cur: 0.00, prev: 0.00 },
       unused_supplies: { cur: 20754.84, prev: 27500.00 },
       prepaid_expenses: { cur: 0.00, prev: 437933.40 },
@@ -3596,22 +3596,8 @@ export const getFinancialStatementReport = async (req, res, next) => {
         initPrev = 0;
       }
 
-      const isInventoryKey = Object.prototype.hasOwnProperty.call(INVENTORY_LABELS, key) && key !== 'inv_type_c';
-      const currentArr = isInventoryKey
-        ? Array.from({ length: 12 }, (_, m) => (m >= 9 ? initCur : 0))
-        : Array(12).fill(initCur);
-      const initialTxs = (isBaselineYear && isInventoryKey && initCur > 0)
-        ? [{
-            date: `${targetYear}-10-01`,
-            month: 10,
-            year: targetYear,
-            payee: 'Opening Inventory Stock (Oct 2026)',
-            particulars: `${INVENTORY_LABELS[key]} — Beginning Balance`,
-            voucher_no: 'INV-OCT',
-            source: 'inventory_baseline',
-            amount: initCur
-          }]
-        : ((isBaselineYear || isPrevBaselineYear) && Math.abs(initCur) > 0.004)
+      const currentArr = Array(12).fill(initCur);
+      const initialTxs = ((isBaselineYear || isPrevBaselineYear) && Math.abs(initCur) > 0.004)
         ? [{
             date: `${targetYear}-01-01`,
             month: 1,
@@ -3722,25 +3708,31 @@ export const getFinancialStatementReport = async (req, res, next) => {
         if (Array.isArray(rc.locker_deposit_transactions)) {
           stores.locker_deposit_payable.transactions.push(...rc.locker_deposit_transactions);
         }
-        // Standard Accounting for Merchandise Inventory - Type C:
-        // Add Revolving Fund Type C purchases (+), deduct Sales Registry Type C Cost of Goods Sold (-)
-        for (let m = 0; m < 12; m++) {
-          const mLfPurchase = rcAt('type_c_lf_purchases', m);
-          const mCogs = rcAt('type_c_cogs', m);
-          const netDelta = Math.round((mLfPurchase - mCogs) * 100) / 100;
-          if (Math.abs(netDelta) > 0.004) {
-            for (let cm = m; cm < 12; cm++) {
-              stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + netDelta) * 100) / 100;
-              stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - netDelta) * 100) / 100;
+        // Standard Accounting for all built-in Merchandise Inventory accounts:
+        // Add Revolving Fund purchases (+), deduct Sales Registry Cost of Goods Sold (-)
+        const invCogsByKey = rc.inv_cogs || {};
+        const invLfByKey = rc.inv_lf_purchases || {};
+        const invCogsTxsByKey = rc.inv_cogs_transactions || {};
+        const invLfTxsByKey = rc.inv_lf_purchase_transactions || {};
+        Object.keys(INVENTORY_LABELS).forEach((invKey) => {
+          const cogsArr = invCogsByKey[invKey] || [];
+          const lfArr = invLfByKey[invKey] || [];
+          for (let m = 0; m < 12; m++) {
+            const netDelta = Math.round(((lfArr[m] || 0) - (cogsArr[m] || 0)) * 100) / 100;
+            if (Math.abs(netDelta) > 0.004) {
+              for (let cm = m; cm < 12; cm++) {
+                stores[invKey].current[cm] = Math.round(((stores[invKey].current[cm] || 0) + netDelta) * 100) / 100;
+                stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - netDelta) * 100) / 100;
+              }
             }
           }
-        }
-        if (Array.isArray(rc.type_c_lf_purchase_transactions)) {
-          stores.inv_type_c.transactions.push(...rc.type_c_lf_purchase_transactions);
-        }
-        if (Array.isArray(rc.type_c_cogs_transactions)) {
-          stores.inv_type_c.transactions.push(...rc.type_c_cogs_transactions);
-        }
+          if (Array.isArray(invLfTxsByKey[invKey])) {
+            stores[invKey].transactions.push(...invLfTxsByKey[invKey]);
+          }
+          if (Array.isArray(invCogsTxsByKey[invKey])) {
+            stores[invKey].transactions.push(...invCogsTxsByKey[invKey]);
+          }
+        });
       }
 
       // Link CIB - BDO and CIB - METROBANK directly to each month's ending balance from Bank Recon
@@ -3829,16 +3821,16 @@ export const getFinancialStatementReport = async (req, res, next) => {
         stores.furnitures_fixtures.transactions.push(tx);
       }
 
-      // Merchandise inventory purchases (starting October / month index >= 9 for opening-balance lines)
+      // Merchandise inventory purchases (all months, Standard Accounting: Beg + Purchases - COGS)
       const matchBuiltinInventoryKey = (s) => {
         if (s.includes('type c')) return 'inv_type_c';
         if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
         if (s.includes('gala')) return 'inv_gala';
+        if (s.includes('ppe') || s.includes('hard hat') || s.includes('hardhat') || s.includes('goggles') || s.includes('safety shoe') || s.includes('safety glove') || s.includes('coverall')) return 'inv_ppe';
         if (s.includes('pe uniform') || /\bpe\b/.test(s)) return 'inv_pe';
-        if (s.includes('ppe')) return 'inv_ppe';
         if (s.includes('rice')) return 'inv_rice';
         if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
-        if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia')) return 'inv_accessories';
+        if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia') || s.includes('lanyard') || s.includes('pershing') || s.includes('cap device') || s.includes('class bar')) return 'inv_accessories';
         if (s.includes('rotc')) return 'inv_rotc';
         if (s.includes('hardbound')) return 'inv_hardbound';
         if (s.includes('plotting')) return 'inv_plotting';
@@ -3847,19 +3839,14 @@ export const getFinancialStatementReport = async (req, res, next) => {
       };
 
       const cvMonthIdx = d.getMonth();
-      const rawMatchedInv = matchBuiltinInventoryKey(text);
-      const matchedBuiltinInv = rawMatchedInv === 'inv_type_c'
-        ? 'inv_type_c'
-        : (cvMonthIdx >= 9 ? rawMatchedInv : null);
-      if (matchedBuiltinInv === 'inv_type_c') {
+      const matchedBuiltinInv = matchBuiltinInventoryKey(text);
+      if (matchedBuiltinInv) {
         const addAmt = Math.abs(amt);
-        stores.inv_type_c.transactions.push({ ...tx, amount: addAmt });
+        stores[matchedBuiltinInv].transactions.push({ ...tx, amount: addAmt });
         for (let cm = cvMonthIdx; cm < 12; cm++) {
-          stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + addAmt) * 100) / 100;
+          stores[matchedBuiltinInv].current[cm] = Math.round(((stores[matchedBuiltinInv].current[cm] || 0) + addAmt) * 100) / 100;
           stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - addAmt) * 100) / 100;
         }
-      } else if (matchedBuiltinInv) {
-        stores[matchedBuiltinInv].transactions.push(tx);
       }
 
       // Also inspect Check Voucher detail lines for additional Merchandise Inventory accounts (e.g. Pershing Cap, Lanyard, Shoes, etc.)
@@ -3877,14 +3864,12 @@ export const getFinancialStatementReport = async (req, res, next) => {
 
           const builtinKey = matchBuiltinInventoryKey(detLower);
           if (builtinKey) {
-            if (builtinKey === 'inv_type_c' && matchedBuiltinInv !== 'inv_type_c') {
-              stores.inv_type_c.transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
+            if (builtinKey !== matchedBuiltinInv) {
+              stores[builtinKey].transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
               for (let cm = cvMonthIdx; cm < 12; cm++) {
-                stores.inv_type_c.current[cm] = Math.round(((stores.inv_type_c.current[cm] || 0) + detAmt) * 100) / 100;
+                stores[builtinKey].current[cm] = Math.round(((stores[builtinKey].current[cm] || 0) + detAmt) * 100) / 100;
                 stores.inv_net_movement.current[cm] = Math.round(((stores.inv_net_movement.current[cm] || 0) - detAmt) * 100) / 100;
               }
-            } else if (builtinKey !== 'inv_type_c' && d.getMonth() >= 9 && !matchedBuiltinInv) {
-              stores[builtinKey].transactions.push({ ...tx, amount: detAmt, particulars: detAcc });
             }
             return;
           }
@@ -4722,10 +4707,26 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const serviceLockerRent = newStore();
     const serviceKeyDuplicate = newStore();
     const lockerDeposits = newStore();
-    const typeCCogs = zeros();
-    const typeCCogsTxs = [];
-    const typeCLfPurchases = zeros();
-    const typeCLfPurchaseTxs = [];
+    const invCogsByKey = {};
+    const invCogsTxsByKey = {};
+    const invLfPurchasesByKey = {};
+    const invLfPurchaseTxsByKey = {};
+    const matchSooInventoryKey = (raw) => {
+      const s = String(raw || '').toLowerCase();
+      if (s.includes('type c')) return 'inv_type_c';
+      if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
+      if (s.includes('gala')) return 'inv_gala';
+      if (s.includes('ppe') || s.includes('hard hat') || s.includes('hardhat') || s.includes('goggles') || s.includes('safety shoe') || s.includes('safety glove') || s.includes('coverall')) return 'inv_ppe';
+      if (s.includes('pe uniform') || /\bpe\b/.test(s)) return 'inv_pe';
+      if (s.includes('rice')) return 'inv_rice';
+      if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
+      if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia') || s.includes('lanyard') || s.includes('pershing') || s.includes('cap device') || s.includes('class bar')) return 'inv_accessories';
+      if (s.includes('rotc')) return 'inv_rotc';
+      if (s.includes('hardbound')) return 'inv_hardbound';
+      if (s.includes('plotting')) return 'inv_plotting';
+      if (s.includes('bsname')) return 'inv_bsname';
+      return null;
+    };
     const serviceTypeAB = newStore();
     const serviceGala = newStore();
     const serviceBsname = newStore();
@@ -4886,19 +4887,23 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
               particulars: `${itName || 'Merchandise'}${descPart}`
             });
           }
-          if (!isSvc && /type\s*c/i.test(`${itName} ${it.description || ''}`)) {
+          if (!isSvc) {
+            const matchedInvKey = matchSooInventoryKey(`${itName} ${it.description || ''}`);
             const cDateObj = cDate ? new Date(cDate) : null;
             const itemCost = Math.round((q * cp) * 100) / 100;
-            if (cDateObj && !isNaN(cDateObj.getTime()) && cDateObj.getFullYear() === targetYear && itemCost > 0) {
+            if (matchedInvKey && cDateObj && !isNaN(cDateObj.getTime()) && cDateObj.getFullYear() === targetYear && itemCost > 0) {
               const itemMonthIdx = cDateObj.getMonth();
-              typeCCogs[itemMonthIdx] += itemCost;
-              typeCCogsTxs.push({
+              if (!invCogsByKey[matchedInvKey]) invCogsByKey[matchedInvKey] = zeros();
+              if (!invCogsTxsByKey[matchedInvKey]) invCogsTxsByKey[matchedInvKey] = [];
+              invCogsByKey[matchedInvKey][itemMonthIdx] += itemCost;
+              invCogsTxsByKey[matchedInvKey].push({
                 date: cDateObj.toISOString().split('T')[0],
                 month: itemMonthIdx + 1,
                 year: targetYear,
                 payee: col.payor_name || col.payee || 'Store Sale (COGS)',
                 particulars: `Cost of Sales — ${itName}${it.description ? ` (${it.description})` : ''} (Qty ${q} × ₱${cp.toFixed(2)})`,
-                voucher_no: col.or_number ? `OR #${col.or_number}` : 'COGS',
+                voucher_no: col.or_no ? `OR #${col.or_no}` : 'COGS',
+                or_no: col.or_no || null,
                 source: 'sales_registry',
                 amount: -itemCost
               });
@@ -5009,10 +5014,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       deposit_refunds: zeros(),
       locker_deposits: lockerDeposits.current,
       locker_deposit_transactions: lockerDeposits.transactions,
-      type_c_cogs: typeCCogs,
-      type_c_cogs_transactions: typeCCogsTxs,
-      type_c_lf_purchases: typeCLfPurchases,
-      type_c_lf_purchase_transactions: typeCLfPurchaseTxs
+      inv_cogs: invCogsByKey,
+      inv_cogs_transactions: invCogsTxsByKey,
+      inv_lf_purchases: invLfPurchasesByKey,
+      inv_lf_purchase_transactions: invLfPurchaseTxsByKey
     };
 
     // Direct costs of running store services stay in Cost of Sales & Services
@@ -5100,9 +5105,14 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         if (isInventoryPurchase(acc, cat)) {
           cogsStore[which][mIdx] += amt;
           if (tx) cogsStore.transactions.push(tx);
-          if (which === 'current' && tx && tx.lf_no && /type\s*c/i.test(`${acc} ${rec.particulars || ''}`)) {
-            typeCLfPurchases[mIdx] += amt;
-            typeCLfPurchaseTxs.push({ ...tx, amount: amt });
+          if (which === 'current' && tx && tx.lf_no) {
+            const matchedLfInvKey = matchSooInventoryKey(`${acc} ${rec.particulars || ''}`);
+            if (matchedLfInvKey) {
+              if (!invLfPurchasesByKey[matchedLfInvKey]) invLfPurchasesByKey[matchedLfInvKey] = zeros();
+              if (!invLfPurchaseTxsByKey[matchedLfInvKey]) invLfPurchaseTxsByKey[matchedLfInvKey] = [];
+              invLfPurchasesByKey[matchedLfInvKey][mIdx] += amt;
+              invLfPurchaseTxsByKey[matchedLfInvKey].push({ ...tx, amount: amt });
+            }
           }
           return;
         }
