@@ -190,6 +190,26 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
   const [selectedLineModal, setSelectedLineModal] = useState<FsLine | null>(null);
   const [lineModalSearch, setLineModalSearch] = useState('');
   const [lineModalMonthFilter, setLineModalMonthFilter] = useState<number | 'all'>('all');
+  const [isMonthDropdownOpen, setIsMonthDropdownOpen] = useState(false);
+  const monthDropdownRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isMonthDropdownOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (monthDropdownRef.current && !monthDropdownRef.current.contains(e.target as Node)) {
+        setIsMonthDropdownOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsMonthDropdownOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [isMonthDropdownOpen]);
 
   // Re-open Balance Sheet breakdown modal when returning from Disbursement/Check Voucher
   useEffect(() => {
@@ -1432,25 +1452,75 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
                   />
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 relative" ref={monthDropdownRef}>
                   <span className="text-[11px] font-bold text-neutral-500">Month:</span>
-                  <select
-                    value={lineModalMonthFilter}
-                    onChange={e =>
-                      setLineModalMonthFilter(e.target.value === 'all' ? 'all' : parseInt(e.target.value))
-                    }
-                    className="px-2.5 py-1 rounded-xl text-xs bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 font-bold outline-none cursor-pointer"
+                  <button
+                    type="button"
+                    onClick={() => setIsMonthDropdownOpen(prev => !prev)}
+                    className={`inline-flex items-center justify-between gap-2 min-w-[126px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-all duration-200 cursor-pointer ${
+                      isMonthDropdownOpen
+                        ? 'bg-emerald-50/70 dark:bg-emerald-950/40 border-emerald-500 text-emerald-700 dark:text-emerald-300 ring-2 ring-emerald-500/20'
+                        : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700 text-neutral-800 dark:text-neutral-200 hover:border-emerald-400/70'
+                    }`}
                   >
-                    <option value="all">All Months</option>
-                    {MONTHS.map((m, idx) => {
-                      const disabled = isMonthDisabled(idx);
-                      return (
-                        <option key={m} value={idx} disabled={disabled}>
-                          {m}{disabled ? ` (Disabled until ${m} 1)` : ''}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    <span>
+                      {lineModalMonthFilter === 'all'
+                        ? 'All Months'
+                        : (MONTHS[(lineModalMonthFilter as number) - 1] || 'All Months')}
+                    </span>
+                    <ChevronDown
+                      className={`w-3.5 h-3.5 text-emerald-500 transition-transform duration-200 ${
+                        isMonthDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {isMonthDropdownOpen && (
+                    <div className="absolute right-0 top-full mt-1.5 w-48 max-h-64 overflow-y-auto rounded-xl bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 shadow-2xl z-50 py-1 animate-dropdown-pop origin-top-right custom-scrollbar">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setLineModalMonthFilter('all');
+                          setIsMonthDropdownOpen(false);
+                        }}
+                        className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left transition-colors cursor-pointer ${
+                          lineModalMonthFilter === 'all'
+                            ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold'
+                            : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 font-medium'
+                        }`}
+                      >
+                        <span>All Months</span>
+                        {lineModalMonthFilter === 'all' && <Check className="w-3.5 h-3.5 text-emerald-500" />}
+                      </button>
+                      {MONTHS.map((m, idx) => {
+                        const monthVal = idx + 1;
+                        const disabled = isMonthDisabled(idx);
+                        const isSelected = lineModalMonthFilter === monthVal;
+                        return (
+                          <button
+                            key={m}
+                            type="button"
+                            disabled={disabled}
+                            onClick={() => {
+                              if (disabled) return;
+                              setLineModalMonthFilter(monthVal);
+                              setIsMonthDropdownOpen(false);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-1.5 text-xs text-left transition-colors ${
+                              disabled
+                                ? 'text-neutral-400 dark:text-neutral-600 cursor-not-allowed opacity-60'
+                                : isSelected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 font-bold cursor-pointer'
+                                : 'text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 font-medium cursor-pointer'
+                            }`}
+                          >
+                            <span>{m}</span>
+                            {isSelected && <Check className="w-3.5 h-3.5 text-emerald-500" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
 
