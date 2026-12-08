@@ -3383,6 +3383,29 @@ const runReportInternally = (handler, queryParams) => new Promise((resolve, reje
 // @desc    Dynamic Financial Statement & Statutory Cooperative Surplus Allocation
 // @route   GET /api/reports/financial-statement
 // @access  Protected (Admin, Staff)
+const matchBuiltinInventoryKey = (raw) => {
+  const s = String(raw || '').toLowerCase();
+  if (!s) return null;
+  if (s.includes('type c')) return 'inv_type_c';
+  if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
+  if (s.includes('gala')) return 'inv_gala';
+  if (s.includes('ppe') || s.includes('hard hat') || s.includes('hardhat') || s.includes('goggles') || s.includes('safety shoe') || s.includes('safety glove') || s.includes('coverall')) return 'inv_ppe';
+  if (s.includes('pe uniform') || /\bpe\b/.test(s) || /(j\.?\s*pants?|jogging\s*pants?)/i.test(s)) {
+    if (/(t[\s-]*shirt|tshirt|\bshirt\b)/i.test(s)) return 'inv_pe_tshirt';
+    if (/\bshorts?\b/i.test(s)) return 'inv_pe_shorts';
+    if (/(j\.?\s*pants?|jogging\s*pants?|\bpants?\b)/i.test(s)) return 'inv_pe_pants';
+    return 'inv_pe';
+  }
+  if (s.includes('rice')) return 'inv_rice';
+  if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
+  if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia') || s.includes('lanyard') || s.includes('pershing') || s.includes('cap device') || s.includes('class bar')) return 'inv_accessories';
+  if (s.includes('rotc')) return 'inv_rotc';
+  if (s.includes('hardbound')) return 'inv_hardbound';
+  if (s.includes('plotting')) return 'inv_plotting';
+  if (s.includes('bsname')) return 'inv_bsname';
+  return null;
+};
+
 export const getFinancialStatementReport = async (req, res, next) => {
   try {
     const targetYear = Number(req.query.year) || new Date().getFullYear();
@@ -3458,6 +3481,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
       inv_type_c: { cur: 805739.00, prev: 805739.00 },
       inv_rice: { cur: 27735.50, prev: 27735.50 },
       inv_pe: { cur: 58762.60, prev: 58762.60 },
+      inv_pe_tshirt: { cur: 0.00, prev: 0.00 },
+      inv_pe_shorts: { cur: 0.00, prev: 0.00 },
+      inv_pe_pants: { cur: 0.00, prev: 0.00 },
       inv_ppe: { cur: 109590.36, prev: 109590.36 },
       inv_accessories: { cur: 53305.30, prev: 53305.30 },
       inv_soap: { cur: 2700.00, prev: 2700.00 },
@@ -3506,6 +3532,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
       inv_type_c: 'Merchandise Inventory - Type C',
       inv_rice: 'Merchandise Inventory - Rice',
       inv_pe: 'Merchandise Inventory - PE Uniform',
+      inv_pe_tshirt: 'Merchandise Inventory - PE T-Shirt',
+      inv_pe_shorts: 'Merchandise Inventory - PE Shorts',
+      inv_pe_pants: 'Merchandise Inventory - PE Jogging Pants',
       inv_ppe: 'Merchandise Inventory - PPE',
       inv_accessories: 'Merchandise Inventory - Accessories',
       inv_soap: 'Merchandise Inventory - Laundry Soap',
@@ -3822,22 +3851,6 @@ export const getFinancialStatementReport = async (req, res, next) => {
       }
 
       // Merchandise inventory purchases (all months, Standard Accounting: Beg + Purchases - COGS)
-      const matchBuiltinInventoryKey = (s) => {
-        if (s.includes('type c')) return 'inv_type_c';
-        if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
-        if (s.includes('gala')) return 'inv_gala';
-        if (s.includes('ppe') || s.includes('hard hat') || s.includes('hardhat') || s.includes('goggles') || s.includes('safety shoe') || s.includes('safety glove') || s.includes('coverall')) return 'inv_ppe';
-        if (s.includes('pe uniform') || /\bpe\b/.test(s)) return 'inv_pe';
-        if (s.includes('rice')) return 'inv_rice';
-        if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
-        if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia') || s.includes('lanyard') || s.includes('pershing') || s.includes('cap device') || s.includes('class bar')) return 'inv_accessories';
-        if (s.includes('rotc')) return 'inv_rotc';
-        if (s.includes('hardbound')) return 'inv_hardbound';
-        if (s.includes('plotting')) return 'inv_plotting';
-        if (s.includes('bsname')) return 'inv_bsname';
-        return null;
-      };
-
       const cvMonthIdx = d.getMonth();
       const matchedBuiltinInv = matchBuiltinInventoryKey(text);
       if (matchedBuiltinInv) {
@@ -4134,7 +4147,10 @@ export const getFinancialStatementReport = async (req, res, next) => {
               lines: [
                 line('Merchandise Inventory - Type C', 'Type C uniform inventory stock on hand.', stores.inv_type_c),
                 line('Merchandise Inventory - Rice', 'Rice commodity stock on hand.', stores.inv_rice),
-                line('Merchandise Inventory - PE Uniform', 'Physical Education attire inventory stock.', stores.inv_pe),
+                line('Merchandise Inventory - PE Uniform', 'Physical Education attire inventory stock (general & opening balance).', stores.inv_pe),
+                line('Merchandise Inventory - PE T-Shirt', 'Physical Education T-shirt inventory stock.', stores.inv_pe_tshirt),
+                line('Merchandise Inventory - PE Shorts', 'Physical Education shorts inventory stock.', stores.inv_pe_shorts),
+                line('Merchandise Inventory - PE Jogging Pants', 'Physical Education jogging pants inventory stock.', stores.inv_pe_pants),
                 line('Merchandise Inventory - PPE', 'Personal protective equipment store inventory.', stores.inv_ppe),
                 line('Merchandise Inventory - Accessories', 'School accessories, belt buckles, and insignia inventory.', stores.inv_accessories),
                 line('Merchandise Inventory - Laundry Soap', 'Laundry detergent and soap commodity stock.', stores.inv_soap),
@@ -4311,7 +4327,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
 
     const extraInvTotal = Array.from(extraInvStores.values()).reduce((sum, st) => sum + (st.current[11] || 0), 0);
     const totalAssets = Object.keys(BASELINE)
-      .filter(k => ['cash_in_vault', 'cib_bdo', 'cib_metrobank', 'victo', 'climbs_federation', 'other_funds', 'nafe', 'rf_stl', 'rf_haw', 'rf_operation', 'rf_rice', 'petty_cash', 'petty_cash_loan', 'reg_loans', 'cash_express', 'special_loans', 'emergency_loans', 'calamity_loans', 'unearned_interest', 'ar_insurance', 'ar_uc', 'rec_members', 'inv_type_c', 'inv_rice', 'inv_pe', 'inv_ppe', 'inv_accessories', 'inv_soap', 'inv_type_ab', 'inv_rotc', 'inv_gala', 'inv_hardbound', 'inv_plotting', 'inv_bsname', 'inv_net_movement', 'unused_supplies', 'prepaid_expenses', 'office_equipment', 'depr_office_equipment', 'furnitures_fixtures', 'depr_furnitures_fixtures', 'deposit_container'].includes(k))
+      .filter(k => ['cash_in_vault', 'cib_bdo', 'cib_metrobank', 'victo', 'climbs_federation', 'other_funds', 'nafe', 'rf_stl', 'rf_haw', 'rf_operation', 'rf_rice', 'petty_cash', 'petty_cash_loan', 'reg_loans', 'cash_express', 'special_loans', 'emergency_loans', 'calamity_loans', 'unearned_interest', 'ar_insurance', 'ar_uc', 'rec_members', 'inv_type_c', 'inv_rice', 'inv_pe', 'inv_pe_tshirt', 'inv_pe_shorts', 'inv_pe_pants', 'inv_ppe', 'inv_accessories', 'inv_soap', 'inv_type_ab', 'inv_rotc', 'inv_gala', 'inv_hardbound', 'inv_plotting', 'inv_bsname', 'inv_net_movement', 'unused_supplies', 'prepaid_expenses', 'office_equipment', 'depr_office_equipment', 'furnitures_fixtures', 'depr_furnitures_fixtures', 'deposit_container'].includes(k))
       .reduce((sum, k) => sum + (stores[k]?.current[11] || 0), 0) + extraInvTotal;
 
     const totalLiabilities = Object.keys(BASELINE)
@@ -4711,22 +4727,6 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const invCogsTxsByKey = {};
     const invLfPurchasesByKey = {};
     const invLfPurchaseTxsByKey = {};
-    const matchSooInventoryKey = (raw) => {
-      const s = String(raw || '').toLowerCase();
-      if (s.includes('type c')) return 'inv_type_c';
-      if (s.includes('type a&b') || s.includes('type a & b') || s.includes('type a') || s.includes('type b')) return 'inv_type_ab';
-      if (s.includes('gala')) return 'inv_gala';
-      if (s.includes('ppe') || s.includes('hard hat') || s.includes('hardhat') || s.includes('goggles') || s.includes('safety shoe') || s.includes('safety glove') || s.includes('coverall')) return 'inv_ppe';
-      if (s.includes('pe uniform') || /\bpe\b/.test(s)) return 'inv_pe';
-      if (s.includes('rice')) return 'inv_rice';
-      if (s.includes('soap') || s.includes('detergent')) return 'inv_soap';
-      if (s.includes('accessor') || s.includes('belt') || s.includes('buckle') || s.includes('insignia') || s.includes('lanyard') || s.includes('pershing') || s.includes('cap device') || s.includes('class bar')) return 'inv_accessories';
-      if (s.includes('rotc')) return 'inv_rotc';
-      if (s.includes('hardbound')) return 'inv_hardbound';
-      if (s.includes('plotting')) return 'inv_plotting';
-      if (s.includes('bsname')) return 'inv_bsname';
-      return null;
-    };
     const serviceTypeAB = newStore();
     const serviceGala = newStore();
     const serviceBsname = newStore();
@@ -4888,7 +4888,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
             });
           }
           if (!isSvc) {
-            const matchedInvKey = matchSooInventoryKey(`${itName} ${it.description || ''}`);
+            const matchedInvKey = matchBuiltinInventoryKey(`${itName} ${it.description || ''}`);
             const cDateObj = cDate ? new Date(cDate) : null;
             const itemCost = Math.round((q * cp) * 100) / 100;
             if (matchedInvKey && cDateObj && !isNaN(cDateObj.getTime()) && cDateObj.getFullYear() === targetYear && itemCost > 0) {
@@ -5106,7 +5106,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           cogsStore[which][mIdx] += amt;
           if (tx) cogsStore.transactions.push(tx);
           if (which === 'current' && tx && tx.lf_no) {
-            const matchedLfInvKey = matchSooInventoryKey(`${acc} ${rec.particulars || ''}`);
+            const matchedLfInvKey = matchBuiltinInventoryKey(`${acc} ${rec.particulars || ''}`);
             if (matchedLfInvKey) {
               if (!invLfPurchasesByKey[matchedLfInvKey]) invLfPurchasesByKey[matchedLfInvKey] = zeros();
               if (!invLfPurchaseTxsByKey[matchedLfInvKey]) invLfPurchaseTxsByKey[matchedLfInvKey] = [];
