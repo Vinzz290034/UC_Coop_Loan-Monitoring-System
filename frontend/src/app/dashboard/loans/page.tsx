@@ -3746,43 +3746,45 @@ function LoansPageContent() {
               <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-start lg:justify-end">
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-bold font-label text-neutral-600 dark:text-neutral-400 whitespace-nowrap">Sort By:</label>
-                  <select
+                  <AnimatedSelect
                     value={loansSortBy}
-                    onChange={(e) => {
-                      setLoansSortBy(e.target.value);
+                    onChange={(val) => {
+                      setLoansSortBy(val);
                       setLoansPage(1);
                     }}
-                    className="px-3 py-2 text-xs border border-outline-variant rounded-xl bg-white dark:bg-surface-container-low focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white cursor-pointer font-semibold"
-                  >
-                    <option value="laf_desc">LAF No: Highest First (Newest)</option>
-                    <option value="laf_asc">LAF No: Lowest First (26-01, 26-02...)</option>
-                    <option value="date_desc">Date Granted: Newest First</option>
-                    <option value="date_asc">Date Granted: Oldest First</option>
-                    <option value="amount_desc">Principal (Highest → Lowest)</option>
-                    <option value="amount_asc">Principal (Lowest → Highest)</option>
-                    <option value="name_asc">Borrower (A → Z)</option>
-                    <option value="name_desc">Borrower (Z → A)</option>
-                    <option value="status">Status</option>
-                  </select>
+                    className="min-w-[215px]"
+                    options={[
+                      { value: 'laf_desc', label: 'LAF No: Highest First (Newest)' },
+                      { value: 'laf_asc', label: 'LAF No: Lowest First (26-01, 26-02...)' },
+                      { value: 'date_desc', label: 'Date Granted: Newest First' },
+                      { value: 'date_asc', label: 'Date Granted: Oldest First' },
+                      { value: 'amount_desc', label: 'Principal (Highest → Lowest)' },
+                      { value: 'amount_asc', label: 'Principal (Lowest → Highest)' },
+                      { value: 'name_asc', label: 'Borrower (A → Z)' },
+                      { value: 'name_desc', label: 'Borrower (Z → A)' },
+                      { value: 'status', label: 'Status' },
+                    ]}
+                  />
                 </div>
 
                 <div className="flex items-center gap-2">
                   <label className="text-xs font-bold font-label text-neutral-600 dark:text-neutral-400 whitespace-nowrap">Status:</label>
-                  <select
+                  <AnimatedSelect
                     value={statusFilter}
-                    onChange={(e) => {
-                      setStatusFilter(e.target.value);
+                    onChange={(val) => {
+                      setStatusFilter(val);
                       setLoansPage(1);
                     }}
-                    className="px-3 py-2 text-xs border border-outline-variant rounded-xl bg-white dark:bg-surface-container-low focus:ring-1 focus:ring-primary focus:border-primary outline-none transition-all text-on-surface dark:text-white cursor-pointer"
-                  >
-                    <option value="">All Loans</option>
-                    <option value="pending_approval">Pending Approval</option>
-                    <option value="approved">Approved</option>
-                    <option value="disbursed">Active / Disbursed</option>
-                    <option value="fully_paid">Fully Paid</option>
-                    <option value="defaulted">Defaulted</option>
-                  </select>
+                    className="min-w-[165px]"
+                    options={[
+                      { value: '', label: 'All Loans' },
+                      { value: 'pending_approval', label: 'Pending Approval' },
+                      { value: 'approved', label: 'Approved' },
+                      { value: 'disbursed', label: 'Active / Disbursed' },
+                      { value: 'fully_paid', label: 'Fully Paid' },
+                      { value: 'defaulted', label: 'Defaulted' },
+                    ]}
+                  />
                 </div>
               </div>
             </div>
