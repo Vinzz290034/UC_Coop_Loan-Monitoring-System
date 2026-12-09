@@ -6,6 +6,19 @@ import fs from 'fs';
 import { generateNextMemberNo } from '../utils/memberIdGenerator.js';
 import { buildAccountingLedger, ensureManualJournalTables, ensureImportedOpeningBalancesTable } from '../services/accountingLedgerService.js';
 
+const parseJsonArray = (raw) => {
+  if (Array.isArray(raw)) return raw;
+  if (typeof raw === 'string') {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  return [];
+};
+
 // ==========================================
 // 1. CASH DISBURSEMENT REFERENCE REPORT
 // ==========================================
@@ -900,10 +913,11 @@ export const getMerchandiseSalesReport = async (req, res, next) => {
 
       if (!matchesPeriod(rowDate, period, year, month, date)) return;
 
-      const hasItems = Array.isArray(row.items) && row.items.length > 0;
+      const parsedRowItems = parseJsonArray(row.items);
+      const hasItems = parsedRowItems.length > 0;
 
       if (hasItems) {
-        row.items.forEach((it, idx) => {
+        parsedRowItems.forEach((it, idx) => {
           const itName = String(it.item || it.item_name || 'Merchandise Item').trim();
           const parsedCost = parseFloat(String(it.cost_price));
           const hasPositiveCost = !Number.isNaN(parsedCost) && parsedCost > 0;
@@ -2552,7 +2566,7 @@ export const getLoanProductsReport = async (req, res, next) => {
         return;
       }
       // Store Merchandise & Sales receipts (including sales_services, multi-item batches like OR #2665, uniform sales, etc.)
-      const hasCollectionItems = Array.isArray(col.items) && col.items.length > 0;
+      const hasCollectionItems = parseJsonArray(col.items).length > 0;
       const isStoreSalesReceipt =
         (col.tab === 'sales' || col.tab === 'sales_services' || hasCollectionItems || /merchandise|uniform|store\s*sales/i.test(combinedDesc)) &&
         !/rice|soap|donation|grant|share\s*capital|fixed\s*deposit/i.test(combinedDesc) &&
@@ -4767,10 +4781,11 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         (parseFloat(col.billing_amount) || 0) > 0 ||
         /university\s+of\s+cebu/i.test(`${col.payor_name || ''} ${text} ${col.loan_account || ''}`);
       if (isUcBilling) return;
-      const hasItemsArray = Array.isArray(col.items) && col.items.length > 0;
+      const parsedColItems = parseJsonArray(col.items);
+      const hasItemsArray = parsedColItems.length > 0;
       const meta = {
         payee: col.payor_name || 'Member',
-        particulars: col.particulars || (hasItemsArray ? `${col.items.length} items (Store Merchandise / Sales)` : (col.item_name || col.service_type || col.other_category || 'Store Merchandise / Sales')),
+        particulars: col.particulars || (hasItemsArray ? `${parsedColItems.length} items (Store Merchandise / Sales)` : (col.item_name || col.service_type || col.other_category || 'Store Merchandise / Sales')),
         or_no: col.or_no || null,
         source: 'collection'
       };
@@ -4852,7 +4867,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       if (hasItemsArray) {
         let hasMerch = false;
         let hasSvc = false;
-        col.items.forEach((it) => {
+        parsedColItems.forEach((it) => {
           const itName = String(it.item || it.item_name || '').trim();
           const parsedCost = parseFloat(String(it.cost_price));
           const hasPositiveCost = !Number.isNaN(parsedCost) && parsedCost > 0;
@@ -4886,6 +4901,8 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
               ...meta,
               particulars: `${itName || 'Merchandise'}${descPart}`
             });
+          } else if (rev > 0) {
+            hasMerch = true;
           }
           if (!isSvc) {
             const matchedInvKey = matchBuiltinInventoryKey(`${itName} ${it.description || ''}`);
@@ -6111,8 +6128,9 @@ export const getBookOfAccountsEntries = async (req, res, next) => {
       if (parseFloat(col.common_share_amount) > 0) recordEntry('Share Capital - Common', col.common_share_amount, { ...baseTx, id: `col-${col.id}-cs` });
       if (parseFloat(col.membership_fee) > 0) recordEntry('Membership Fee', col.membership_fee, { ...baseTx, id: `col-${col.id}-mf` });
       if (parseFloat(col.particulars_amount) > 0 && col.other_category) recordEntry(col.other_category, col.particulars_amount, { ...baseTx, id: `col-${col.id}-oth` });
-      if (Array.isArray(col.items) && col.items.length > 0) {
-        col.items.forEach((it, idx) => {
+      const parsedGlItems = parseJsonArray(col.items);
+      if (parsedGlItems.length > 0) {
+        parsedGlItems.forEach((it, idx) => {
           const rev = parseFloat(String(it.revenue)) || ((parseFloat(String(it.quantity)) || 1) * (parseFloat(String(it.selling_price || 0)) || 0));
           if (rev > 0) recordEntry(it.item || it.item_name || 'Store Sales', rev, { ...baseTx, id: `col-${col.id}-it-${idx}` });
         });
