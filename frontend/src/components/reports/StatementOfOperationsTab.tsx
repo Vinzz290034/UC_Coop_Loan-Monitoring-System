@@ -339,9 +339,10 @@ export default function StatementOfOperationsTab({ initialYear, initialMonth }: 
     // Default: Cashier Collection OR Loan Repayment
     if (t.or_no || t.source === 'collection') {
       const searchVal = t.or_no || t.payee;
+      const isUcBilling = /university\s+of\s+cebu|\bbilling\b/i.test(`${t.payee || ''} ${t.particulars || ''}`) || (t as any).source === 'billing';
       const isCredit = (selectedLineModal?.title || '').includes('Principal') || (selectedLineModal?.title || '').includes('Interest') || (selectedLineModal?.title || '').includes('Fines');
       const params = new URLSearchParams();
-      params.set('tab', isCredit ? 'credit' : 'all');
+      params.set('tab', isUcBilling ? 'billing' : (isCredit ? 'credit' : 'all'));
       if (searchVal) params.set('search', searchVal);
       params.set('fromReport', 'statement_of_operations');
       if (selectedLineModal?.title) params.set('returnAccount', selectedLineModal.title);

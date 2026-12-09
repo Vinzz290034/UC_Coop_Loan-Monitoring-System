@@ -3620,6 +3620,8 @@ function CollectionPageContent() {
           collections={collections.filter(isUniversityOfCebuBilling)}
           getDisplayAmount={getDisplayCollectionAmount}
           parseDate={parseCollectionDate}
+          initialSearch={searchQuery}
+          initialYear={selectedYear}
           formatDetails={item => {
             if (item.tab === 'credit') {
               const parts: string[] = [];

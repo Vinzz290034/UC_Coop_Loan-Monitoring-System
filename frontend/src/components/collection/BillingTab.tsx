@@ -29,6 +29,8 @@ interface BillingTabProps {
   getDisplayAmount: (item: CollectionItem) => number;
   parseDate: (dateStr?: string) => { year: string | null; month: number | null; dateKey: string | null };
   formatDetails: (item: CollectionItem) => string;
+  initialSearch?: string;
+  initialYear?: string;
 }
 
 const MONTH_LABELS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -127,9 +129,19 @@ export default function BillingTab({
   getDisplayAmount,
   parseDate,
   formatDetails,
+  initialSearch = '',
+  initialYear = '2026',
 }: BillingTabProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [selectedYear, setSelectedYear] = useState<string>('2026');
+  const [searchQuery, setSearchQuery] = useState(initialSearch);
+  const [selectedYear, setSelectedYear] = useState<string>(initialYear || '2026');
+
+  useEffect(() => {
+    if (initialSearch) setSearchQuery(initialSearch);
+  }, [initialSearch]);
+
+  useEffect(() => {
+    if (initialYear && initialYear !== 'all') setSelectedYear(initialYear);
+  }, [initialYear]);
   const [selectedMonth, setSelectedMonth] = useState<string>('all');
   const [sortBy, setSortBy] = useState<'or_no' | 'date'>('or_no');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('desc');
