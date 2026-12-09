@@ -895,7 +895,7 @@ export const getMerchandiseSalesReport = async (req, res, next) => {
       if (/penalty|fine/i.test(text)) return;
       if (/fund\s*transfer|replenish/i.test(text)) return;
       if (/donation|grant/i.test(text)) return;
-      if (/wifi|photo|print|photocopy|xerox|hardbound|gnomonic|chart|vendo|alteration/i.test(text)) return;
+      if (/wifi|photo|print|photocopy|xerox|hardbound|vendo|alteration/i.test(text)) return;
       if (row.tab === 'services') return;
 
       let rowDate = row.date || row.created_at;
@@ -925,7 +925,7 @@ export const getMerchandiseSalesReport = async (req, res, next) => {
           const isSvcItem =
             String(it.item_type || '').toLowerCase() === 'service' ||
             (!hasPositiveCost &&
-              /^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|printing|hardbound|gnomonic(\s*chart)?|lamination|id\s*photo|notarial|scoresheet|toga|alteration|service)/i.test(itName));
+              /^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|printing|hardbound|lamination|id\s*photo|notarial|scoresheet|toga|alteration|service)/i.test(itName));
           if (isSvcItem) return;
 
           const itSize = String(it.size || '—').trim();
@@ -4417,9 +4417,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         )
       `),
       pool.query(`
-        SELECT item_name, description, size, cost_price, selling_price
+        SELECT item_name, description, size, cost_price, selling_price, category
         FROM merchandise_catalog
         WHERE COALESCE(cost_price, 0) > 0
+           OR LOWER(COALESCE(category, '')) IN ('services', 'coop services')
       `).catch(() => ({ rows: [] }))
     ]);
 
@@ -4734,7 +4735,6 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const serviceWater = newStore();
     const servicePrinting = newStore();
     const serviceHardbound = newStore();
-    const serviceGnomonicChart = newStore();
     const serviceLockerRent = newStore();
     const serviceKeyDuplicate = newStore();
     const lockerDeposits = newStore();
@@ -4745,16 +4745,38 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const serviceTypeAB = newStore();
     const serviceGala = newStore();
     const serviceBsname = newStore();
+    const serviceGradPhoto = newStore();
     const serviceOther = newStore();
+    const dynamicServiceStores = new Map();
+    const isBuiltinServiceName = (raw) => {
+      const n = String(raw || '').toLowerCase();
+      return /gcash|bonggo|\bphoto\b|wifi|water|hardbound|print|photocopy|lamination|id\s*photo|locker|key\s*duplicate|type\s*a|type\s*b|\bgala\b|\bcap\b|bsname/i.test(n);
+    };
+    (catalogResult?.rows || []).forEach(c => {
+      if (!['services', 'coop services'].includes(String(c.category || '').trim().toLowerCase())) return;
+      const svcItem = String(c.item_name || '').trim();
+      const svcDesc = String(c.description || '').trim();
+      if (!svcItem || isBuiltinServiceName(`${svcItem} ${svcDesc}`)) return;
+      const label = svcDesc && svcDesc !== '—' ? `${svcItem} (${svcDesc})` : svcItem;
+      const key = label.toLowerCase();
+      if (!dynamicServiceStores.has(key)) {
+        dynamicServiceStores.set(key, {
+          label: `Collection from ${label}`,
+          matchName: svcItem.toLowerCase(),
+          matchDesc: (svcDesc && svcDesc !== '—') ? svcDesc.toLowerCase() : '',
+          store: newStore()
+        });
+      }
+    });
     const bucketServiceByName = (svcName, rawDate, svcAmt, svcMeta) => {
       if (!svcAmt || svcAmt <= 0) return;
       const n = String(svcName || '').toLowerCase();
       if (/gcash/.test(n)) bucket(serviceGcash, rawDate, svcAmt, { ...svcMeta, particulars: 'Gcash' });
-      else if (/bonggo/.test(n)) bucket(serviceBonggo, rawDate, svcAmt, svcMeta);
+      else if (/grad/i.test(n) && /photo/i.test(n)) bucket(serviceGradPhoto, rawDate, svcAmt, svcMeta);
+      else if (/bonggo|\bphoto\b/i.test(n) && !/print|photocopy/i.test(n)) bucket(serviceBonggo, rawDate, svcAmt, svcMeta);
       else if (/wifi/.test(n)) bucket(serviceWifi, rawDate, svcAmt, svcMeta);
       else if (/water/.test(n)) bucket(serviceWater, rawDate, svcAmt, svcMeta);
       else if (/hardbound/.test(n)) bucket(serviceHardbound, rawDate, svcAmt, svcMeta);
-      else if (/gnomonic|chart/.test(n)) bucket(serviceGnomonicChart, rawDate, svcAmt, svcMeta);
       else if (/print|photocopy|lamination|id\s*photo/.test(n)) bucket(servicePrinting, rawDate, svcAmt, svcMeta);
       else if (/locker[\s\-\(\)]*deposit/i.test(n)) bucket(lockerDeposits, rawDate, svcAmt, svcMeta);
       else if (/key\s*duplicate/.test(n)) bucket(serviceKeyDuplicate, rawDate, svcAmt, svcMeta);
@@ -4762,7 +4784,17 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       else if (/type\s*a|type\s*b/.test(n)) bucket(serviceTypeAB, rawDate, svcAmt, svcMeta);
       else if (/\bgala\b|\bcap\b/.test(n)) bucket(serviceGala, rawDate, svcAmt, svcMeta);
       else if (/bsname/.test(n)) bucket(serviceBsname, rawDate, svcAmt, svcMeta);
-      else bucket(serviceOther, rawDate, svcAmt, svcMeta);
+      else {
+        let matchedDyn = null;
+        for (const entry of dynamicServiceStores.values()) {
+          if (n.includes(entry.matchName) && (!entry.matchDesc || n.includes(entry.matchDesc))) {
+            matchedDyn = entry.store;
+            break;
+          }
+        }
+        if (matchedDyn) bucket(matchedDyn, rawDate, svcAmt, svcMeta);
+        else bucket(serviceOther, rawDate, svcAmt, svcMeta);
+      }
     };
     const depositInterest = newStore();
     const ctplIncome = newStore();
@@ -4875,7 +4907,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           const isSvc =
             String(it.item_type || '').toLowerCase() === 'service' ||
             (!hasPositiveCost &&
-              /^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|print(?:ing)?|hardbound|gnomonic(\s*chart)?|lamination|(?:id\s*photo|photo\s*id)(?:\s*2x2)?|2x2|notarial|scoresheet|toga|alteration|service)/i.test(itName));
+              /^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|print(?:ing)?|hardbound|lamination|(?:id\s*photo|photo\s*id)(?:\s*2x2)?|2x2|notarial|scoresheet|toga|alteration|service)/i.test(itName));
           const q = parseFloat(String(it.quantity)) || 1;
           const sp = parseFloat(String(it.selling_price || it.unit_price || 0)) || 0;
           const rawCp = parseFloat(String(it.cost_price || 0)) || 0;
@@ -5329,17 +5361,20 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
               total_label: null,
               lines: [
                 line('', 'Income from Gcash', 'GCash cash-in/cash-out and service fees.', serviceGcash, true),
-                line('', 'Collection from 2x2 Photo', 'Bonggo 2x2 and related service collections.', serviceBonggo, true),
+                line('', 'Collection from 2x2 Photo', 'Bonggo 2x2 and Photo (2x2) service collections.', serviceBonggo, true),
+                line('', 'Collection from Graduation Photo', 'Graduation photo service collections.', serviceGradPhoto, false),
                 line('', 'Collection from Wifi', 'Cooperative WiFi access fees.', serviceWifi, false),
                 line('', 'Collection from Water Vendo', 'Water vendo machine collections.', serviceWater, false),
                 line('', 'Collection from Printing & Photocopy', 'Printing, photocopying, lamination, and ID photo services.', servicePrinting, false),
                 line('', 'Collection from Hardbound', 'Hardbound thesis binding service collections.', serviceHardbound, false),
-                line('', 'Collection from Gnomonic Chart', 'Gnomonic chart service collections.', serviceGnomonicChart, false),
                 line('', 'Collection from Locker Rent', 'Locker rental collections (excluding refundable Locker Deposits tracked as a liability).', serviceLockerRent, false),
                 line('', 'Collection from Key Duplicate', 'Key duplicate service fee collections.', serviceKeyDuplicate, false),
                 line('', 'Collection from Type A & B', 'Made-to-order Type A & B uniform collections.', serviceTypeAB, false),
                 line('', 'Collection from Gala', 'Made-to-order Gala and cap collections.', serviceGala, false),
-                line('', 'Collection from BSNAME', 'Made-to-order BSNAME uniform collections.', serviceBsname, false)
+                line('', 'Collection from BSNAME', 'Made-to-order BSNAME uniform collections.', serviceBsname, false),
+                ...Array.from(dynamicServiceStores.values())
+                  .sort((a, b) => a.label.localeCompare(b.label))
+                  .map(entry => line('', entry.label, 'Cooperative service collections registered in Sales Registry.', entry.store, false))
               ]
             }
           ]
