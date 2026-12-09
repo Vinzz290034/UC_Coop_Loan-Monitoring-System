@@ -289,7 +289,7 @@ export const SalesRegistryItemCombobox: React.FC<SalesRegistryItemComboboxProps>
                         {item.description && item.size && <span>•</span>}
                         {item.size && (
                           <span className="font-mono bg-neutral-100 dark:bg-neutral-800 px-1 py-0.2 rounded text-[10px] font-semibold text-neutral-700 dark:text-neutral-300">
-                            Size: {item.size}
+                            {item.size}
                           </span>
                         )}
                       </div>

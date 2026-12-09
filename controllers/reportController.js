@@ -1248,7 +1248,7 @@ export function normalizeRecipientName(rawName) {
       clean = `${parts[1]} ${parts[0]}`;
     }
   }
-  clean = clean.replace(/\b[A-Za-z]\.?\s+/g, ' ').replace(/\s+/g, ' ').trim();
+  clean = clean.replace(/\bMa\./gi, 'Ma').replace(/\b[A-Za-z]\.?\s+/g, ' ').replace(/\s+/g, ' ').trim();
   clean = clean
     .toLowerCase()
     .split(' ')
@@ -1256,6 +1256,9 @@ export function normalizeRecipientName(rawName) {
     .join(' ');
   if (clean === 'Michellle Pable') clean = 'Michelle Pable';
   if (clean === 'Chinette Lamoste') clean = 'Chinnette Lamoste';
+  if (/^Ma\.?\s+Theres[ae]\s+Martini?ez$/i.test(clean)) clean = 'Ma. Theresa Martinez';
+  if (/^Eucli[do](?:\s+John)?\s+Ill?ustrisimo$/i.test(clean)) clean = 'Euclid John Ilustrisimo';
+  if (/^Guil?lermo\s+Diluvio$/i.test(clean)) clean = 'Guillermo Diluvio';
   return clean;
 }
 
@@ -1329,7 +1332,13 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
       if (!isH && !isA && !isS && !isW) return;
 
       const normName = normalizeRecipientName(rawRecipient);
-      if (!normName || /^(n\/?a|none|unknown|test)$/i.test(normName)) return;
+      if (
+        !normName ||
+        /^(n\/?a|none|unknown|test)$/i.test(normName) ||
+        /\b(sunday\s*work|sundays?;?\s*\d*\s*days?|representation\s*allowance|cda\s*representative)\b/i.test(normName)
+      ) {
+        return;
+      }
 
       if (!recipientMap[normName]) {
         recipientMap[normName] = {
