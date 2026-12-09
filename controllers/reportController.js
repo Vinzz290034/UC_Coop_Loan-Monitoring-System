@@ -1631,7 +1631,7 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
         total_salary: r.total_salary || 0,
         share_pct: totalCompensation > 0 ? ((r.total_compensation / totalCompensation) * 100).toFixed(1) : '0.0'
       };
-    }).sort((a, b) => b.total_compensation - a.total_compensation);
+    }).sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' }));
 
     const compensation_summary = {
       total_honorarium: totalHonorarium,

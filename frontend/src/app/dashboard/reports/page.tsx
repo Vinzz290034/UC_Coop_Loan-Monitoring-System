@@ -290,10 +290,12 @@ function ReportsPageContent() {
 
   const filteredRecipients = useMemo(() => {
     if (!reportData?.recipients || !Array.isArray(reportData.recipients)) return [];
-    if (!recipientSearch.trim()) return reportData.recipients;
     const q = recipientSearch.toLowerCase().trim();
-    return reportData.recipients.filter((r: any) =>
-      r.name.toLowerCase().includes(q)
+    const list = q
+      ? reportData.recipients.filter((r: any) => r.name.toLowerCase().includes(q))
+      : [...reportData.recipients];
+    return list.sort((a: any, b: any) =>
+      String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' })
     );
   }, [reportData?.recipients, recipientSearch]);
 
@@ -2469,7 +2471,7 @@ function ReportsPageContent() {
                         <Users className="w-4 h-4 text-emerald-700" />
                         Recipient Compensation Schedule ({filteredRecipients.length} recipients)
                       </span>
-                      <span className="text-[11px] text-neutral-500">Sorted by highest earnings</span>
+                      <span className="text-[11px] text-neutral-500">Sorted alphabetically (A → Z)</span>
                     </div>
 
                     <div className="overflow-x-auto max-h-[500px] overflow-y-auto">
