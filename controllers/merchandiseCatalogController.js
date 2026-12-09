@@ -137,9 +137,43 @@ async function ensureStockQuantityColumn() {
  * @route GET /api/collections/catalog
  * @access Private (Admin, Staff)
  */
+const DEFAULT_COOP_SERVICES = [
+  'Wifi',
+  'Water Vendo',
+  'Printing & Photocopy',
+  'Photo',
+  'Gcash',
+  'Type A & B',
+  'GALA',
+];
+let defaultServicesSeededOnce = false;
+
+async function ensureDefaultServicesInCatalog() {
+  if (defaultServicesSeededOnce) return;
+  try {
+    const existingRes = await pool.query(
+      `SELECT LOWER(item_name) AS name_lower FROM merchandise_catalog WHERE LOWER(category) IN ('services', 'coop services')`
+    );
+    const existingSet = new Set(existingRes.rows.map(r => r.name_lower));
+    for (const svcName of DEFAULT_COOP_SERVICES) {
+      if (!existingSet.has(svcName.toLowerCase())) {
+        await pool.query(
+          `INSERT INTO merchandise_catalog (item_name, description, size, cost_price, selling_price, cost_price_2025, selling_price_2025, category, effective_date)
+           VALUES ($1, '', '—', 0, 0, 0, 0, 'Services', 'As of October 15, 2026')`,
+          [svcName]
+        );
+      }
+    }
+    defaultServicesSeededOnce = true;
+  } catch (err) {
+    console.warn('Could not seed default Coop Services in catalog:', err.message);
+  }
+}
+
 export async function getMerchandiseCatalog(req, res) {
   try {
     await ensureStockQuantityColumn();
+    await ensureDefaultServicesInCatalog();
     const { category, search } = req.query;
     let query = `SELECT * FROM merchandise_catalog WHERE 1=1`;
     const params = [];

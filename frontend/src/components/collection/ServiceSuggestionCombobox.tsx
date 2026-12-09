@@ -2,10 +2,16 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { ChevronDown, Sparkles, Check } from 'lucide-react';
 
+export interface ServiceSuggestionOption {
+  item: string;
+  description?: string;
+}
+
 interface ServiceSuggestionComboboxProps {
   value: string;
   onChange: (value: string) => void;
-  suggestions: string[];
+  onSelectOption?: (option: ServiceSuggestionOption) => void;
+  suggestions: Array<string | ServiceSuggestionOption>;
   disabled?: boolean;
   placeholder?: string;
 }
@@ -13,6 +19,7 @@ interface ServiceSuggestionComboboxProps {
 export const ServiceSuggestionCombobox: React.FC<ServiceSuggestionComboboxProps> = ({
   value,
   onChange,
+  onSelectOption,
   suggestions = [],
   disabled = false,
   placeholder = 'e.g. Wifi, Water, Locker...',
@@ -93,16 +100,37 @@ export const ServiceSuggestionCombobox: React.FC<ServiceSuggestionComboboxProps>
     setHighlightedIndex(0);
   };
 
+  const normalizedSuggestions = useMemo<ServiceSuggestionOption[]>(() => {
+    return suggestions.map((s) =>
+      typeof s === 'string'
+        ? { item: s, description: '' }
+        : { item: s.item, description: s.description || '' }
+    );
+  }, [suggestions]);
+
   const filteredSuggestions = useMemo(() => {
     const q = (value || '').trim().toLowerCase();
-    if (!q) return suggestions;
-    const prefixMatches = suggestions.filter((s) => s.toLowerCase().startsWith(q));
-    const containsMatches = suggestions.filter(
-      (s) => !s.toLowerCase().startsWith(q) && s.toLowerCase().includes(q)
+    if (!q) return normalizedSuggestions;
+    const prefixMatches = normalizedSuggestions.filter(
+      (s) => s.item.toLowerCase().startsWith(q) || (s.description || '').toLowerCase().startsWith(q)
+    );
+    const containsMatches = normalizedSuggestions.filter(
+      (s) =>
+        !(s.item.toLowerCase().startsWith(q) || (s.description || '').toLowerCase().startsWith(q)) &&
+        (s.item.toLowerCase().includes(q) || (s.description || '').toLowerCase().includes(q))
     );
     const combined = [...prefixMatches, ...containsMatches];
-    return combined.length > 0 ? combined : suggestions;
-  }, [suggestions, value]);
+    return combined.length > 0 ? combined : normalizedSuggestions;
+  }, [normalizedSuggestions, value]);
+
+  const selectSuggestion = (opt: ServiceSuggestionOption) => {
+    if (onSelectOption) {
+      onSelectOption(opt);
+    } else {
+      onChange(opt.item);
+    }
+    setIsOpen(false);
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (!isOpen) {
@@ -122,8 +150,7 @@ export const ServiceSuggestionCombobox: React.FC<ServiceSuggestionComboboxProps>
     } else if (e.key === 'Enter') {
       if (filteredSuggestions[highlightedIndex]) {
         e.preventDefault();
-        onChange(filteredSuggestions[highlightedIndex]);
-        setIsOpen(false);
+        selectSuggestion(filteredSuggestions[highlightedIndex]);
       }
     } else if (e.key === 'Escape') {
       e.preventDefault();
@@ -204,19 +231,19 @@ export const ServiceSuggestionCombobox: React.FC<ServiceSuggestionComboboxProps>
             </div>
 
             <div className="py-1 divide-y divide-neutral-100/60 dark:divide-neutral-800/50">
-              {filteredSuggestions.map((serviceName, idx) => {
+              {filteredSuggestions.map((opt, idx) => {
+                const serviceName = opt.item;
+                const desc = (opt.description || '').trim();
+                const showDesc = desc.length > 0 && desc !== '—';
                 const isSelected = serviceName.toLowerCase() === (value || '').trim().toLowerCase();
                 const isHighlighted = idx === highlightedIndex;
 
                 return (
                   <button
-                    key={serviceName}
+                    key={`${serviceName}:::${desc}:::${idx}`}
                     type="button"
                     onMouseEnter={() => setHighlightedIndex(idx)}
-                    onClick={() => {
-                      onChange(serviceName);
-                      setIsOpen(false);
-                    }}
+                    onClick={() => selectSuggestion(opt)}
                     className={`w-full text-left px-3 py-2 text-xs font-semibold transition-colors flex items-center justify-between gap-2 cursor-pointer ${
                       isSelected
                         ? 'bg-emerald-100 dark:bg-emerald-900/70 text-emerald-900 dark:text-emerald-200 font-bold'
@@ -225,7 +252,14 @@ export const ServiceSuggestionCombobox: React.FC<ServiceSuggestionComboboxProps>
                           : 'text-neutral-700 dark:text-neutral-200 hover:bg-emerald-50/70 dark:hover:bg-emerald-950/30'
                     }`}
                   >
-                    <span>{serviceName}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="truncate">{serviceName}</span>
+                      {showDesc && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium shrink-0">
+                          {desc}
+                        </span>
+                      )}
+                    </div>
                     {isSelected && <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />}
                   </button>
                 );

@@ -760,11 +760,21 @@ function CollectionPageContent() {
   // Sales Registry catalog state for top KPI header cards when on Sales Registry tab and auto-fill in collections
   const [salesCatalogItems, setSalesCatalogItems] = useState<any[]>([]);
   const serviceDropdownSuggestions = useMemo(() => {
-    const fromCatalog = salesCatalogItems
-      .filter((c: any) => ['services', 'coop services'].includes(String(c.category || '').trim().toLowerCase()))
-      .map((c: any) => String(c.item_name || '').trim())
-      .filter(Boolean);
-    return Array.from(new Set([...SERVICE_SUGGESTIONS, ...fromCatalog]));
+    const seen = new Set<string>();
+    const options: Array<{ item: string; description?: string }> = [];
+    for (const c of salesCatalogItems) {
+      if (!['services', 'coop services'].includes(String(c.category || '').trim().toLowerCase())) continue;
+      const item = String(c.item_name || '').trim();
+      if (!item) continue;
+      const rawDesc = String(c.description || '').trim();
+      const description = rawDesc && rawDesc !== '—' ? rawDesc : '';
+      const key = `${item.toLowerCase()}:::${description.toLowerCase()}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        options.push({ item, description });
+      }
+    }
+    return options.length > 0 ? options : SERVICE_SUGGESTIONS.map(s => ({ item: s, description: '' }));
   }, [salesCatalogItems]);
 
   useEffect(() => {
@@ -5270,6 +5280,12 @@ function CollectionPageContent() {
                                       <ServiceSuggestionCombobox
                                         value={it.item}
                                         onChange={val => handleServiceItemFieldChange(idx, 'item', val)}
+                                        onSelectOption={opt => {
+                                          handleServiceItemFieldChange(idx, 'item', opt.item);
+                                          if (opt.description) {
+                                            handleServiceItemFieldChange(idx, 'description', opt.description);
+                                          }
+                                        }}
                                         suggestions={serviceDropdownSuggestions}
                                         placeholder="e.g. Wifi, Water, Locker..."
                                       />
@@ -6390,6 +6406,12 @@ function CollectionPageContent() {
                                         value={it.item}
                                         disabled={isEditLocked}
                                         onChange={val => handleEditServiceItemFieldChange(idx, 'item', val)}
+                                        onSelectOption={opt => {
+                                          handleEditServiceItemFieldChange(idx, 'item', opt.item);
+                                          if (opt.description) {
+                                            handleEditServiceItemFieldChange(idx, 'description', opt.description);
+                                          }
+                                        }}
                                         suggestions={serviceDropdownSuggestions}
                                         placeholder="e.g. Wifi, Water, Locker..."
                                       />
