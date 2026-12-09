@@ -7,15 +7,16 @@ import { generateNextMemberNo } from '../utils/memberIdGenerator.js';
 import { buildAccountingLedger, ensureManualJournalTables, ensureImportedOpeningBalancesTable } from '../services/accountingLedgerService.js';
 
 const parseJsonArray = (raw) => {
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string') {
+  let cur = raw;
+  for (let i = 0; i < 4 && typeof cur === 'string'; i++) {
     try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      cur = JSON.parse(cur);
     } catch {
       return [];
     }
   }
+  if (Array.isArray(cur)) return cur;
+  if (cur && typeof cur === 'object' && Array.isArray(cur.items)) return cur.items;
   return [];
 };
 
@@ -4399,7 +4400,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       runReportInternally(getMerchandiseSalesReport, { period: 'annual', year: String(targetYear) }),
       runReportInternally(getMerchandiseSalesReport, { period: 'annual', year: String(prevYear) }),
       pool.query(`
-        SELECT id, or_no, payor_name, date, created_at, tab, items, item_name, service_type, particulars, other_category, remarks, amount, common_share_amount, membership_fee, billing_amount, particulars_amount, loan_account
+        SELECT id, or_no, payor_name, date, created_at, tab, items, item_name, service_type, service_copies, service_rate, particulars, other_category, remarks, amount, common_share_amount, membership_fee, billing_amount, particulars_amount, loan_account
         FROM collections
         WHERE COALESCE(status, 'completed') != 'cancelled'
       `),
@@ -4935,7 +4936,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       if (hasItemsArray || !col.service_type) {
         bucketMerchByName(col.item_name || col.particulars || '', cDate, amt, meta);
       } else {
-        bucketServiceByName(col.service_type || col.particulars || '', cDate, amt, meta);
+        const svcCopies = parseFloat(String(col.service_copies || 0)) || 0;
+        const svcRate = parseFloat(String(col.service_rate || 0)) || 0;
+        const svcOnlyAmt = (svcCopies > 0 && svcRate > 0) ? (svcCopies * svcRate) : amt;
+        bucketServiceByName(col.service_type || col.particulars || '', cDate, svcOnlyAmt, meta);
       }
     });
 
