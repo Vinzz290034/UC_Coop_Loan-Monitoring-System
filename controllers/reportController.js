@@ -4749,7 +4749,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const bucketServiceByName = (svcName, rawDate, svcAmt, svcMeta) => {
       if (!svcAmt || svcAmt <= 0) return;
       const n = String(svcName || '').toLowerCase();
-      if (/gcash/.test(n)) bucket(serviceGcash, rawDate, svcAmt, svcMeta);
+      if (/gcash/.test(n)) bucket(serviceGcash, rawDate, svcAmt, { ...svcMeta, particulars: 'Gcash' });
       else if (/bonggo/.test(n)) bucket(serviceBonggo, rawDate, svcAmt, svcMeta);
       else if (/wifi/.test(n)) bucket(serviceWifi, rawDate, svcAmt, svcMeta);
       else if (/water/.test(n)) bucket(serviceWater, rawDate, svcAmt, svcMeta);
