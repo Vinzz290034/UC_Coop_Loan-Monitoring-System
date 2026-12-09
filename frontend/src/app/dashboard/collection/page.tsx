@@ -759,6 +759,13 @@ function CollectionPageContent() {
 
   // Sales Registry catalog state for top KPI header cards when on Sales Registry tab and auto-fill in collections
   const [salesCatalogItems, setSalesCatalogItems] = useState<any[]>([]);
+  const serviceDropdownSuggestions = useMemo(() => {
+    const fromCatalog = salesCatalogItems
+      .filter((c: any) => ['services', 'coop services'].includes(String(c.category || '').trim().toLowerCase()))
+      .map((c: any) => String(c.item_name || '').trim())
+      .filter(Boolean);
+    return Array.from(new Set([...SERVICE_SUGGESTIONS, ...fromCatalog]));
+  }, [salesCatalogItems]);
 
   useEffect(() => {
     setMounted(true);
@@ -5263,7 +5270,7 @@ function CollectionPageContent() {
                                       <ServiceSuggestionCombobox
                                         value={it.item}
                                         onChange={val => handleServiceItemFieldChange(idx, 'item', val)}
-                                        suggestions={SERVICE_SUGGESTIONS}
+                                        suggestions={serviceDropdownSuggestions}
                                         placeholder="e.g. Wifi, Water, Locker..."
                                       />
                                     </td>
@@ -6383,7 +6390,7 @@ function CollectionPageContent() {
                                         value={it.item}
                                         disabled={isEditLocked}
                                         onChange={val => handleEditServiceItemFieldChange(idx, 'item', val)}
-                                        suggestions={SERVICE_SUGGESTIONS}
+                                        suggestions={serviceDropdownSuggestions}
                                         placeholder="e.g. Wifi, Water, Locker..."
                                       />
                                     </td>

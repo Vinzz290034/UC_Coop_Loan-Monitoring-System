@@ -246,6 +246,22 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
     setIsCreateModalOpen(true);
   };
 
+  const handleOpenCreateServiceModal = () => {
+    setFormState({
+      item_name: '',
+      description: '',
+      size: '—',
+      cost_price: '0',
+      selling_price: '0',
+      cost_price_2025: '0',
+      selling_price_2025: '0',
+      category: 'Services',
+      effective_date: 'As of October 15, 2026'
+    });
+    setEditingItem(null);
+    setIsCreateModalOpen(true);
+  };
+
   const handleOpenEditModal = (item: MerchandiseCatalogItem) => {
     setEditingItem(item);
     setFormState({
@@ -475,6 +491,27 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
               buttonClassName="rounded-2xl border-outline-variant/60 bg-surface-container-low dark:bg-surface-container"
             />
 
+            {/* Quick Services List Filter Pill */}
+            <button
+              type="button"
+              onClick={() => setSelectedCategory(prev => (prev === 'Services' ? 'all' : 'Services'))}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-2xl text-xs font-bold border transition-all cursor-pointer ${
+                selectedCategory === 'Services'
+                  ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                  : 'border-emerald-600/30 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+              }`}
+              title="Filter Sales Registry to show Services list"
+            >
+              <span>Services List</span>
+              <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono ${
+                selectedCategory === 'Services'
+                  ? 'bg-white/20 text-white'
+                  : 'bg-emerald-600/15 text-emerald-800 dark:text-emerald-200'
+              }`}>
+                {stats.servicesCount}
+              </span>
+            </button>
+
             {/* Refresh */}
             <button
               type="button"
@@ -499,16 +536,27 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
               </button>
             )}
 
-            {/* Add Item Manual Button */}
+            {/* Add Service & Add Item Manual Buttons */}
             {isAdmin && (
-              <button
-                type="button"
-                onClick={handleOpenCreateModal}
-                className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-primary text-white dark:bg-secondary dark:text-neutral-950 font-bold text-xs hover:brightness-110 transition-all shadow-md active:scale-95 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add Item</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={handleOpenCreateServiceModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl border border-emerald-600/40 bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 font-bold text-xs transition-all shadow-xs active:scale-95 cursor-pointer"
+                  title="Add a new Coop Service / Fee to Sales Registry"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Service</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleOpenCreateModal}
+                  className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-2xl bg-primary text-white dark:bg-secondary dark:text-neutral-950 font-bold text-xs hover:brightness-110 transition-all shadow-md active:scale-95 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Item</span>
+                </button>
+              </>
             )}
           </div>
         </div>
@@ -551,7 +599,9 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
               </div>
             )}
           </div>
-        ) : (
+        ) : (() => {
+          const isServicesView = selectedCategory === 'Services' || selectedCategory === 'Coop Services';
+          return (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs border-collapse">
               <thead>
@@ -565,50 +615,54 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                     }}
                   >
                     <div className="flex items-center gap-1.5">
-                      <span>Item Name</span>
+                      <span>{isServicesView ? 'Service Name' : 'Item Name'}</span>
                       <ArrowUpDown className="w-3 h-3 text-emerald-300" />
                     </div>
                   </th>
-                  <th className="py-3 px-3">Description / Dept</th>
-                  <th className="py-3 px-3 text-center">Size</th>
-                  <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
-                    onClick={() => {
-                      if (sortBy === 'cost_price') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-                      else { setSortBy('cost_price'); setSortOrder('asc'); }
-                    }}
-                  >
-                    <div className="flex items-center justify-end gap-1.5">
-                      <span>2026 Cost</span>
-                      <ArrowUpDown className="w-3 h-3 text-emerald-300" />
-                    </div>
-                  </th>
-                  <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
-                    onClick={() => {
-                      if (sortBy === 'selling_price') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-                      else { setSortBy('selling_price'); setSortOrder('asc'); }
-                    }}
-                  >
-                    <div className="flex items-center justify-end gap-1.5">
-                      <span>2026 Selling</span>
-                      <ArrowUpDown className="w-3 h-3 text-emerald-300" />
-                    </div>
-                  </th>
-                  <th
-                    className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
-                    onClick={() => {
-                      if (sortBy === 'profit') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
-                      else { setSortBy('profit'); setSortOrder('desc'); }
-                    }}
-                  >
-                    <div className="flex items-center justify-end gap-1.5">
-                      <span>Profit (₱)</span>
-                      <ArrowUpDown className="w-3 h-3 text-emerald-300" />
-                    </div>
-                  </th>
-                  <th className="py-3 px-3 text-right">2025 Cost</th>
-                  <th className="py-3 px-3 text-right">2025 Selling</th>
+                  <th className="py-3 px-3">{isServicesView ? 'Description / Location' : 'Description / Dept'}</th>
+                  {!isServicesView && (
+                    <>
+                      <th className="py-3 px-3 text-center">Size</th>
+                      <th
+                        className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
+                        onClick={() => {
+                          if (sortBy === 'cost_price') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                          else { setSortBy('cost_price'); setSortOrder('asc'); }
+                        }}
+                      >
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span>2026 Cost</span>
+                          <ArrowUpDown className="w-3 h-3 text-emerald-300" />
+                        </div>
+                      </th>
+                      <th
+                        className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
+                        onClick={() => {
+                          if (sortBy === 'selling_price') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                          else { setSortBy('selling_price'); setSortOrder('asc'); }
+                        }}
+                      >
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span>2026 Selling</span>
+                          <ArrowUpDown className="w-3 h-3 text-emerald-300" />
+                        </div>
+                      </th>
+                      <th
+                        className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
+                        onClick={() => {
+                          if (sortBy === 'profit') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                          else { setSortBy('profit'); setSortOrder('desc'); }
+                        }}
+                      >
+                        <div className="flex items-center justify-end gap-1.5">
+                          <span>Profit (₱)</span>
+                          <ArrowUpDown className="w-3 h-3 text-emerald-300" />
+                        </div>
+                      </th>
+                      <th className="py-3 px-3 text-right">2025 Cost</th>
+                      <th className="py-3 px-3 text-right">2025 Selling</th>
+                    </>
+                  )}
                   <th className="py-3 px-3 text-center">Category</th>
                   {isAdmin && <th className="py-3 px-3 text-center w-20">Actions</th>}
                 </tr>
@@ -633,26 +687,30 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                       <td className="py-3 px-3 text-neutral-700 dark:text-neutral-300">
                         {item.description || '—'}
                       </td>
-                      <td className="py-3 px-3 text-center font-mono font-semibold text-neutral-800 dark:text-neutral-200">
-                        {item.size || '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-medium text-neutral-900 dark:text-white">
-                        ₱{cp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-neutral-900 dark:text-white">
-                        ₱{sp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className={`py-3 px-3 text-right font-mono font-bold ${
-                        profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
-                      }`}>
-                        ₱{profit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-neutral-500 text-[11px]">
-                        {item.cost_price_2025 ? `₱${Number(item.cost_price_2025).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono text-neutral-500 text-[11px]">
-                        {item.selling_price_2025 ? `₱${Number(item.selling_price_2025).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
-                      </td>
+                      {!isServicesView && (
+                        <>
+                          <td className="py-3 px-3 text-center font-mono font-semibold text-neutral-800 dark:text-neutral-200">
+                            {item.size || '—'}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-medium text-neutral-900 dark:text-white">
+                            ₱{cp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono font-bold text-neutral-900 dark:text-white">
+                            ₱{sp.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className={`py-3 px-3 text-right font-mono font-bold ${
+                            profit >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                          }`}>
+                            ₱{profit.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-neutral-500 text-[11px]">
+                            {item.cost_price_2025 ? `₱${Number(item.cost_price_2025).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono text-neutral-500 text-[11px]">
+                            {item.selling_price_2025 ? `₱${Number(item.selling_price_2025).toLocaleString('en-US', { minimumFractionDigits: 2 })}` : '—'}
+                          </td>
+                        </>
+                      )}
                       <td className="py-3 px-3 text-center">
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${getCategoryBadgeColor(item.category)}`}>
                           {item.category}
@@ -691,7 +749,8 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
               </tbody>
             </table>
           </div>
-        )}
+          );
+        })()}
 
         {/* Footer Summary Bar */}
         {!loading && filteredCatalog.length > 0 && (
@@ -726,10 +785,14 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-neutral-900 dark:text-white">
-                    {editingItem ? 'Edit Catalog Item' : 'Add New Item to Sales Registry'}
+                    {editingItem
+                      ? (formState.category === 'Services' || formState.category === 'Coop Services' ? 'Edit Service' : 'Edit Catalog Item')
+                      : (formState.category === 'Services' ? 'Add New Service to Sales Registry' : 'Add New Item to Sales Registry')}
                   </h3>
                   <p className="text-xs text-neutral-500">
-                    Define official merchandise or service pricing
+                    {formState.category === 'Services' || formState.category === 'Coop Services'
+                      ? 'Define cooperative service name and description/location'
+                      : 'Define official merchandise or service pricing'}
                   </p>
                 </div>
               </div>
@@ -742,11 +805,14 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
               </button>
             </div>
 
+            {(() => {
+              const isServiceForm = formState.category === 'Services' || formState.category === 'Coop Services';
+              return (
             <form onSubmit={handleSubmitItem} className="space-y-3.5 text-xs">
               <div className="grid grid-cols-2 gap-3">
                 <div className="col-span-2">
                   <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Item Name <span className="text-rose-500">*</span>
+                    {isServiceForm ? 'Service Name' : 'Item Name'} <span className="text-rose-500">*</span>
                   </label>
                   <input
                     type="text"
@@ -754,91 +820,95 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                     value={formState.item_name}
                     onChange={e => setFormState({ ...formState, item_name: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 font-bold text-neutral-900 dark:text-white"
-                    placeholder="e.g. Type C, Uniform Polo, ID Case"
+                    placeholder={isServiceForm ? 'e.g. Wifi, Water Vendo, Gcash, Photo, Printing & Photocopy' : 'e.g. Type C, Uniform Polo, ID Case'}
                   />
                 </div>
 
-                <div>
+                <div className={isServiceForm ? 'col-span-2' : ''}>
                   <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Description / Category
+                    {isServiceForm ? 'Description / Location' : 'Description / Category'}
                   </label>
                   <input
                     type="text"
                     value={formState.description}
                     onChange={e => setFormState({ ...formState, description: e.target.value })}
                     className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
-                    placeholder="e.g. BSMT, BSMARE, JHS, SHS"
+                    placeholder={isServiceForm ? 'e.g. A bldg, Mashop, SHS...' : 'e.g. BSMT, BSMARE, JHS, SHS'}
                   />
                 </div>
 
-                <div>
-                  <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Size / Variant
-                  </label>
-                  <input
-                    type="text"
-                    value={formState.size}
-                    onChange={e => setFormState({ ...formState, size: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
-                    placeholder="e.g. small, medium, large, xl, 2xl"
-                  />
-                </div>
+                {!isServiceForm && (
+                  <>
+                    <div>
+                      <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                        Size / Variant
+                      </label>
+                      <input
+                        type="text"
+                        value={formState.size}
+                        onChange={e => setFormState({ ...formState, size: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
+                        placeholder="e.g. small, medium, large, xl, 2xl"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    2026 Cost Price (₱)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    value={formState.cost_price}
-                    onChange={e => setFormState({ ...formState, cost_price: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 font-mono font-bold text-right text-neutral-900 dark:text-white"
-                    placeholder="0.00"
-                  />
-                </div>
+                    <div>
+                      <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                        2026 Cost Price (₱)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        value={formState.cost_price}
+                        onChange={e => setFormState({ ...formState, cost_price: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 font-mono font-bold text-right text-neutral-900 dark:text-white"
+                        placeholder="0.00"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    2026 Selling Price (₱) <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={formState.selling_price}
-                    onChange={e => setFormState({ ...formState, selling_price: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 font-mono font-bold text-right text-emerald-600 dark:text-emerald-400"
-                    placeholder="0.00"
-                  />
-                </div>
+                    <div>
+                      <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                        2026 Selling Price (₱) <span className="text-rose-500">*</span>
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={formState.selling_price}
+                        onChange={e => setFormState({ ...formState, selling_price: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 font-mono font-bold text-right text-emerald-600 dark:text-emerald-400"
+                        placeholder="0.00"
+                      />
+                    </div>
 
-                <div>
-                  <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Classification Category
-                  </label>
-                  <AnimatedSelect
-                    value={formState.category}
-                    onChange={val => setFormState({ ...formState, category: val })}
-                    options={CLASSIFICATION_CATEGORY_OPTIONS}
-                    placeholder="Select category..."
-                  />
-                </div>
+                    <div>
+                      <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                        Classification Category
+                      </label>
+                      <AnimatedSelect
+                        value={formState.category}
+                        onChange={val => setFormState({ ...formState, category: val })}
+                        options={CLASSIFICATION_CATEGORY_OPTIONS}
+                        placeholder="Select category..."
+                      />
+                    </div>
 
-                <div>
-                  <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                    Effective Version
-                  </label>
-                  <input
-                    type="text"
-                    value={formState.effective_date}
-                    onChange={e => setFormState({ ...formState, effective_date: e.target.value })}
-                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
-                    placeholder="e.g. As of October 15, 2026"
-                  />
-                </div>
+                    <div>
+                      <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
+                        Effective Version
+                      </label>
+                      <input
+                        type="text"
+                        value={formState.effective_date}
+                        onChange={e => setFormState({ ...formState, effective_date: e.target.value })}
+                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
+                        placeholder="e.g. As of October 15, 2026"
+                      />
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="pt-3 border-t border-outline-variant/60 flex items-center justify-end gap-2.5">
@@ -855,10 +925,12 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                   className="px-5 py-2 rounded-xl text-xs font-bold bg-primary text-white dark:bg-secondary dark:text-neutral-950 hover:brightness-110 transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
                 >
                   {isSubmitting && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                  <span>{editingItem ? 'Save Changes' : 'Add to Catalog'}</span>
+                  <span>{editingItem ? 'Save Changes' : (isServiceForm ? 'Add Service' : 'Add to Catalog')}</span>
                 </button>
               </div>
             </form>
+              );
+            })()}
           </div>
         </div>
       )}
