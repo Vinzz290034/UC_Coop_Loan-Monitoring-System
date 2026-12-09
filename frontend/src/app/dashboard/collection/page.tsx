@@ -177,6 +177,7 @@ const SERVICE_SUGGESTIONS = [
   'Wifi',
   'Water Vendo',
   'Printing & Photocopy',
+  'Photo',
   'Gcash',
   'Type A & B',
   'GALA',
