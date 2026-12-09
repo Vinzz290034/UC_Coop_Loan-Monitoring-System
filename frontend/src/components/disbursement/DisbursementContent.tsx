@@ -1744,6 +1744,75 @@ export function DisbursementContent({
     }
   }, []);
 
+  const [editCvRowSearch, setEditCvRowSearch] = useState('');
+  const [rowActionPopup, setRowActionPopup] = useState<{
+    rowId: string;
+    rowNum: number;
+    replenishType: 'stl' | 'rf' | null;
+    top: number;
+    left: number;
+  } | null>(null);
+  const rowActionPopupRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!rowActionPopup) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (rowActionPopupRef.current && !rowActionPopupRef.current.contains(e.target as Node)) {
+        setRowActionPopup(null);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setRowActionPopup(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleEsc);
+    };
+  }, [rowActionPopup]);
+
+  const matchesCvRowSearch = useCallback((row: CvRowItem, query: string) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    const haystack = [
+      row.date,
+      row.voucher_no,
+      row.description,
+      row.remarks,
+      row.recipient,
+      row.debit,
+      row.credit,
+    ]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase();
+    return haystack.includes(q);
+  }, []);
+
+  const openRowActionPopup = useCallback((
+    e: React.MouseEvent,
+    rowId: string,
+    rowNum: number,
+    replenishType: 'stl' | 'rf' | null,
+    forceOpen: boolean = false
+  ) => {
+    if (!forceOpen) {
+      const target = e.target as HTMLElement | null;
+      if (target && target.closest('input, textarea, select, button, a, [data-no-row-popup]')) {
+        return;
+      }
+    }
+    e.stopPropagation();
+    const vw = typeof window !== 'undefined' ? window.innerWidth : 1200;
+    const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
+    const popupWidth = 230;
+    const popupHeight = 196;
+    const left = Math.min(Math.max(12, e.clientX + 8), vw - popupWidth - 12);
+    const top = Math.min(Math.max(12, e.clientY + 8), vh - popupHeight - 12);
+    setRowActionPopup({ rowId, rowNum, replenishType, top, left });
+  }, []);
+
   // Custom Accounts & Categories state for Book of Accounts dropdown
   const [customAccountOptions, setCustomAccountOptions] = useState<string[]>(() => {
     const deleted = getRfDeletedAccountsSet();
@@ -3263,12 +3332,25 @@ export function DisbursementContent({
     });
   };
 
-  const addCvRow = (isEdit: boolean, replenishType: 'stl' | 'rf' | null, isCredit: boolean = false) => {
+  const addCvRow = (
+    isEdit: boolean,
+    replenishType: 'stl' | 'rf' | null,
+    isCredit: boolean = false,
+    insertTarget?: { rowId: string; position?: 'above' | 'below' }
+  ) => {
     const newId = nextRowId('row');
-    const defaultDate = isEdit
+    const currentRows = isEdit ? editCvRows : newCvRows;
+    const targetRow = insertTarget
+      ? currentRows.find(r => r.id === insertTarget.rowId)
+      : undefined;
+    const defaultDate = targetRow?.date
+      ? targetRow.date
+      : isEdit
       ? (editCvFormData.voucher_date || new Date().toISOString().split('T')[0])
       : (newCvDate || new Date().toISOString().split('T')[0]);
-    const defaultVoucherNo = isEdit ? editCvFormData.voucher_no : newCvVoucherNo;
+    const defaultVoucherNo = targetRow?.voucher_no !== undefined
+      ? targetRow.voucher_no
+      : (isEdit ? editCvFormData.voucher_no : newCvVoucherNo);
 
     const activeCat = isEdit ? editCvFormData.folder_name : newCvCategory;
     const catKey = normalizeDisbursementCategoryKey(activeCat);
@@ -3280,11 +3362,9 @@ export function DisbursementContent({
         defaultDesc = 'Revolving Fund - STL';
       } else if (replenishType === 'rf') {
         if (isTrueRf) {
-          const currentRows = isEdit ? editCvRows : newCvRows;
-          const lastRow = currentRows.length > 0 ? currentRows[currentRows.length - 1] : null;
-          if (lastRow && !checkIsCreditRow(lastRow)) {
-            // If the row above is a debit row, auto-read its category
-            const cat = getCategoryForAccount(lastRow.description, accountCategoryMap);
+          const refRow = targetRow || (currentRows.length > 0 ? currentRows[currentRows.length - 1] : null);
+          if (refRow && !checkIsCreditRow(refRow)) {
+            const cat = getCategoryForAccount(refRow.description, accountCategoryMap);
             defaultDesc = `Revolving Fund - ${cat}`;
           } else {
             defaultDesc = '';
@@ -3330,6 +3410,14 @@ export function DisbursementContent({
     const setRows = isEdit ? setEditCvRows : setNewCvRows;
     setRows(prev => {
       const copy = [...prev];
+      if (insertTarget) {
+        const tIdx = copy.findIndex(r => r.id === insertTarget.rowId);
+        if (tIdx !== -1) {
+          const insertIdx = insertTarget.position === 'above' ? tIdx : tIdx + 1;
+          copy.splice(insertIdx, 0, newRow);
+          return copy;
+        }
+      }
       const rowsToInsert = [newRow];
       // Keep CIB balancing row at the bottom by inserting before it
       const cibIdx = copy.findIndex(r => /^(cib\b|cib[-_\s]|cash\s*in\s*bank)/i.test((r.description || '').trim()));
@@ -6930,32 +7018,72 @@ export function DisbursementContent({
                     <div className="border border-emerald-950/20 dark:border-emerald-800/40 rounded-2xl shadow-xs overflow-visible relative">
                       {isReplenish ? (
                         <>
-                          {/* Top Banner matching Image 2 */}
-                          <div className="bg-[#064e3b] text-white py-2 px-3 text-center font-bold text-xs uppercase tracking-wider rounded-t-2xl">
-                            TRANSACTION DETAILS
-                          </div>
+                          {/* Sticky Banner + Row Search Filter + Column Header */}
+                          <div className="sticky -top-5 sm:-top-6 z-40 rounded-t-2xl overflow-hidden shadow-xs">
+                            <div className="bg-[#064e3b] text-white py-2 px-3 flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold text-xs uppercase tracking-wider">TRANSACTION DETAILS</span>
+                              <div className="flex items-center gap-2">
+                                <div className="relative">
+                                  <Search className="w-3.5 h-3.5 text-emerald-200/80 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={editCvRowSearch}
+                                    onChange={e => setEditCvRowSearch(e.target.value)}
+                                    placeholder="Search row (account, recipient, remarks, amount)..."
+                                    className="w-56 sm:w-72 pl-8 pr-7 py-1 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/20 border border-white/20 text-[11px] text-white placeholder:text-emerald-100/70 outline-none focus:border-emerald-300 transition-colors"
+                                  />
+                                  {editCvRowSearch && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditCvRowSearch('')}
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-emerald-200 hover:text-white p-0.5 rounded cursor-pointer"
+                                      title="Clear row filter"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                                {editCvRowSearch.trim() && (
+                                  <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded-md text-emerald-100">
+                                    {editCvRows.filter(r => matchesCvRowSearch(r, editCvRowSearch)).length}/{editCvRows.length}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
 
-                          {/* Table Column Header for Replenishment */}
-                          <div className={`grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950/40 font-bold text-[10px] uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 gap-2 border-b border-emerald-950/10 items-center`}>
-                            <div className="text-center">#</div>
-                            <div>Date</div>
-                            <div>{getTransactionRefHeader(editCvFormData.folder_name, editCvFormData.rf_classification)}</div>
-                            <div>Book of Accounts</div>
-                            {replenishType === 'rf' ? (
-                              <>
-                                <div>Remarks</div>
-                                <div>Recipient / Supplier</div>
-                              </>
-                            ) : (
-                              <div>{replenishType === 'stl' || (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('honorarium') || (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('wages') ? 'Recipient' : 'Remarks'}</div>
-                            )}
-                            <div className="text-right">Debit (₱)</div>
-                            <div className="text-right">Credit (₱)</div>
-                            <div className="text-center">Action</div>
+                            {/* Table Column Header for Replenishment */}
+                            <div className={`grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950 font-bold text-[10px] uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 gap-2 border-b border-emerald-950/10 items-center`}>
+                              <div className="text-center">#</div>
+                              <div>Date</div>
+                              <div>{getTransactionRefHeader(editCvFormData.folder_name, editCvFormData.rf_classification)}</div>
+                              <div>Book of Accounts</div>
+                              {replenishType === 'rf' ? (
+                                <>
+                                  <div>Remarks</div>
+                                  <div>Recipient / Supplier</div>
+                                </>
+                              ) : (
+                                <div>{replenishType === 'stl' || (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('honorarium') || (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('wages') ? 'Recipient' : 'Remarks'}</div>
+                              )}
+                              <div className="text-right">Debit (₱)</div>
+                              <div className="text-right">Credit (₱)</div>
+                              <div className="text-center">Action</div>
+                            </div>
                           </div>
 
                           <div className="divide-y divide-neutral-200 dark:divide-neutral-800 bg-white dark:bg-surface-container-lowest overflow-visible">
-                            {editCvRows.map((row, idx) => {
+                            {(() => {
+                              const indexedRows = editCvRows
+                                .map((r, origIdx) => ({ row: r, idx: origIdx }))
+                                .filter(({ row }) => matchesCvRowSearch(row, editCvRowSearch));
+                              if (indexedRows.length === 0) {
+                                return (
+                                  <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                                    No rows match &ldquo;{editCvRowSearch}&rdquo;.
+                                  </div>
+                                );
+                              }
+                              return indexedRows.map(({ row, idx }) => {
                               const isCreditRow = checkIsCreditRow(row);
                               const isHonWagesRow = (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('honorarium') || (editCvFormData.rf_classification || editCvFormData.folder_name || '').toLowerCase().includes('wages');
                               const refPlaceholder = isHonWagesRow
@@ -6977,14 +7105,21 @@ export function DisbursementContent({
                                     dragOverRowIdx.current = null;
                                   }}
                                   onDragEnd={() => { dragRowIdx.current = null; dragOverRowIdx.current = null; }}
+                                  onClick={(e) => openRowActionPopup(e, row.id!, idx + 1, replenishType)}
                                   style={{ zIndex: editCvRows.length - idx + 10 }}
-                                  className={`relative grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 items-center gap-2 cursor-grab active:cursor-grabbing transition-colors select-none ${
-                                    isCreditRow
+                                  className={`relative grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 items-center gap-2 cursor-pointer transition-colors select-none ${
+                                    rowActionPopup?.rowId === row.id
+                                      ? 'bg-emerald-100/70 dark:bg-emerald-900/35 ring-1 ring-inset ring-emerald-500/50'
+                                      : isCreditRow
                                       ? 'bg-emerald-50/50 dark:bg-emerald-950/20'
                                       : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
                                   }`}
                                 >
-                                  <div className="flex items-center justify-center gap-0.5 text-neutral-400 group-hover:text-neutral-600">
+                                  <div
+                                    onClick={(e) => openRowActionPopup(e, row.id!, idx + 1, replenishType, true)}
+                                    title="Click to insert Debit or Credit row"
+                                    className="flex items-center justify-center gap-0.5 text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer rounded py-1"
+                                  >
                                     <GripVertical className="w-3 h-3 cursor-grab opacity-60" />
                                     <span className="font-mono text-xs font-medium text-neutral-600 dark:text-neutral-400">{idx + 1}</span>
                                   </div>
@@ -7129,7 +7264,8 @@ export function DisbursementContent({
                                   </div>
                                 </div>
                               );
-                            })}
+                            });
+                            })()}
                           </div>
 
                           {/* Footer: 3-row for STL Replenishment only, 2-row (TOTAL & CIB only) for Revolving Check Voucher */}
@@ -7213,19 +7349,62 @@ export function DisbursementContent({
                         </>
                       ) : (
                         <>
-                          {/* Standard Column Header */}
-                          <div className="grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950/40 text-[10px] font-bold uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 items-center gap-2 border-b border-emerald-950/10">
-                            <div className="text-center font-bold">#</div>
-                            <div>Date</div>
-                            <div>Book of Account</div>
-                            <div>Remarks</div>
-                            <div className="text-right">Debit (₱)</div>
-                            <div className="text-right">Credit (₱)</div>
-                            <div className="text-center">Action</div>
+                          {/* Sticky Search Filter + Standard Column Header */}
+                          <div className="sticky -top-5 sm:-top-6 z-40 rounded-t-2xl overflow-hidden shadow-xs">
+                            <div className="bg-[#064e3b] text-white py-2 px-3 flex flex-wrap items-center justify-between gap-2">
+                              <span className="font-bold text-xs uppercase tracking-wider">BREAKDOWN ROWS</span>
+                              <div className="flex items-center gap-2">
+                                <div className="relative">
+                                  <Search className="w-3.5 h-3.5 text-emerald-200/80 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                  <input
+                                    type="text"
+                                    value={editCvRowSearch}
+                                    onChange={e => setEditCvRowSearch(e.target.value)}
+                                    placeholder="Search row (account, remarks, amount)..."
+                                    className="w-56 sm:w-72 pl-8 pr-7 py-1 rounded-lg bg-white/10 hover:bg-white/15 focus:bg-white/20 border border-white/20 text-[11px] text-white placeholder:text-emerald-100/70 outline-none focus:border-emerald-300 transition-colors"
+                                  />
+                                  {editCvRowSearch && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setEditCvRowSearch('')}
+                                      className="absolute right-1.5 top-1/2 -translate-y-1/2 text-emerald-200 hover:text-white p-0.5 rounded cursor-pointer"
+                                      title="Clear row filter"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  )}
+                                </div>
+                                {editCvRowSearch.trim() && (
+                                  <span className="text-[10px] font-mono bg-white/15 px-2 py-0.5 rounded-md text-emerald-100">
+                                    {editCvRows.filter(r => matchesCvRowSearch(r, editCvRowSearch)).length}/{editCvRows.length}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950 text-[10px] font-bold uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 items-center gap-2 border-b border-emerald-950/10">
+                              <div className="text-center font-bold">#</div>
+                              <div>Date</div>
+                              <div>Book of Account</div>
+                              <div>Remarks</div>
+                              <div className="text-right">Debit (₱)</div>
+                              <div className="text-right">Credit (₱)</div>
+                              <div className="text-center">Action</div>
+                            </div>
                           </div>
 
                           <div className="divide-y divide-neutral-200 dark:divide-neutral-800 bg-white dark:bg-surface-container-lowest">
-                            {editCvRows.map((row, idx) => (
+                            {(() => {
+                              const indexedRows = editCvRows
+                                .map((r, origIdx) => ({ row: r, idx: origIdx }))
+                                .filter(({ row }) => matchesCvRowSearch(row, editCvRowSearch));
+                              if (indexedRows.length === 0) {
+                                return (
+                                  <div className="py-8 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                                    No rows match &ldquo;{editCvRowSearch}&rdquo;.
+                                  </div>
+                                );
+                              }
+                              return indexedRows.map(({ row, idx }) => (
                               <div
                                 key={row.id || idx}
                                 draggable
@@ -7239,9 +7418,18 @@ export function DisbursementContent({
                                   dragOverRowIdx.current = null;
                                 }}
                                 onDragEnd={() => { dragRowIdx.current = null; dragOverRowIdx.current = null; }}
-                                className="grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 items-center gap-2 cursor-grab active:cursor-grabbing hover:bg-neutral-50 dark:hover:bg-neutral-800/40 transition-colors select-none"
+                                onClick={(e) => openRowActionPopup(e, row.id!, idx + 1, null)}
+                                className={`grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 items-center gap-2 cursor-pointer transition-colors select-none ${
+                                  rowActionPopup?.rowId === row.id
+                                    ? 'bg-emerald-100/70 dark:bg-emerald-900/35 ring-1 ring-inset ring-emerald-500/50'
+                                    : 'hover:bg-neutral-50 dark:hover:bg-neutral-800/40'
+                                }`}
                               >
-                                <div className="flex items-center justify-center gap-0.5 text-neutral-400 group-hover:text-neutral-600">
+                                <div
+                                  onClick={(e) => openRowActionPopup(e, row.id!, idx + 1, null, true)}
+                                  title="Click to insert Debit or Credit row"
+                                  className="flex items-center justify-center gap-0.5 text-neutral-400 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer rounded py-1"
+                                >
                                   <GripVertical className="w-3 h-3 cursor-grab opacity-60" />
                                   <span className="font-mono text-xs font-medium text-neutral-500">{idx + 1}</span>
                                 </div>
@@ -7308,7 +7496,8 @@ export function DisbursementContent({
                                   )}
                                 </div>
                               </div>
-                            ))}
+                            ));
+                            })()}
                           </div>
                         </>
                       )}
@@ -7346,6 +7535,71 @@ export function DisbursementContent({
                         <span>Add Credit</span>
                       </button>
                     </div>
+
+                    {rowActionPopup && (
+                      <div
+                        ref={rowActionPopupRef}
+                        style={{ top: rowActionPopup.top, left: rowActionPopup.left }}
+                        className="fixed z-[140] w-56 rounded-xl bg-white dark:bg-neutral-900 border border-outline-variant/60 dark:border-neutral-700 shadow-2xl p-1.5 animate-dropdown-pop origin-top-left"
+                      >
+                        <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-neutral-100 dark:border-neutral-800 mb-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                            Row #{rowActionPopup.rowNum} — Insert
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setRowActionPopup(null)}
+                            className="text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-200 p-0.5 rounded cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addCvRow(true, rowActionPopup.replenishType, false, { rowId: rowActionPopup.rowId, position: 'below' });
+                            setRowActionPopup(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold text-primary dark:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 transition-colors cursor-pointer text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Add Debit Row Below</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            addCvRow(true, rowActionPopup.replenishType, true, { rowId: rowActionPopup.rowId, position: 'below' });
+                            setRowActionPopup(null);
+                          }}
+                          className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-bold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10 transition-colors cursor-pointer text-left"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span>Add Credit Row Below</span>
+                        </button>
+                        <div className="border-t border-neutral-100 dark:border-neutral-800 mt-1 pt-1 grid grid-cols-2 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addCvRow(true, rowActionPopup.replenishType, false, { rowId: rowActionPopup.rowId, position: 'above' });
+                              setRowActionPopup(null);
+                            }}
+                            className="px-2 py-1.5 rounded-lg text-[10px] font-semibold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer text-center"
+                          >
+                            + Debit Above
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              addCvRow(true, rowActionPopup.replenishType, true, { rowId: rowActionPopup.rowId, position: 'above' });
+                              setRowActionPopup(null);
+                            }}
+                            className="px-2 py-1.5 rounded-lg text-[10px] font-semibold text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer text-center"
+                          >
+                            + Credit Above
+                          </button>
+                        </div>
+                      </div>
+                    )}
 
                     {/* Summary row */}
                     {(() => {
