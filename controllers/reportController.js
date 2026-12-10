@@ -4720,9 +4720,11 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         [/^gala$/i, 'Gala'],
         [/^swim+ing$/i, 'Swimming']
       ];
-      if (/^lanyards?\s+(.+)$/i.test(cleaned)) {
-        const dept = cleaned.replace(/^lanyards?\s+/i, '').trim().toUpperCase();
-        return `Lanyard (${dept})`;
+      if (/^lanyards?[\s-]+(.+)$/i.test(cleaned)) {
+        const rawDept = cleaned.replace(/^lanyards?[\s-]+/i, '').replace(/[()]/g, '').trim().toUpperCase();
+        if (rawDept === 'HM' || rawDept === 'DHM') return 'Lanyard (DHM)';
+        if (rawDept === 'TOURISM' || rawDept === 'DTM') return 'Lanyard (DTM)';
+        return `Lanyard (${rawDept})`;
       }
       for (const [pattern, label] of canonicalRules) {
         if (pattern.test(lower)) return label;
