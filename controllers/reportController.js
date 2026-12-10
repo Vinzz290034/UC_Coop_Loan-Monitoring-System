@@ -5337,7 +5337,8 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
                 line('', 'Insurance Income - CTPL', 'Income from CTPL (vehicle insurance) transactions.', ctplIncome),
                 line('', 'Raffle Ticket Income', 'Money collected from raffle ticket sales.', raffleIncome, false),
                 line('', 'Withdrawal Fees', 'Fees charged when members withdraw.', withdrawalFees, false),
-                line('', 'Income from PE Shorts', 'Income collected from PE Shorts.', peShortsIncome, false)
+                line('', 'Income from PE Shorts', 'Income collected from PE Shorts.', peShortsIncome, false),
+                line('', 'Income from Gcash', 'GCash cash-in/cash-out and service fees.', serviceGcash, true)
               ]
             }
           ]
@@ -5371,16 +5372,15 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         },
         {
           key: 'services',
-          title: 'Income and Collection from Service',
+          title: 'Collection From Service',
           plain_title: 'Money earned from store services',
-          description: 'Gcash, Bonggo, Wifi, Water Vendo, Printing & Photocopy, Locker & Key Duplicate, Type A & B, GALA and other cooperative services.',
-          total_label: 'TOTAL: Income and Collection from Service',
+          description: 'Bonggo, Wifi, Water Vendo, Printing & Photocopy, Locker & Key Duplicate, Type A & B, GALA and other cooperative services.',
+          total_label: 'TOTAL: Collection From Service',
           groups: [
             {
               title: 'Coop Services & Fees',
               total_label: null,
               lines: [
-                line('', 'Income from Gcash', 'GCash cash-in/cash-out and service fees.', serviceGcash, true),
                 line('', 'Collection from 2x2 Photo', 'Bonggo 2x2 and Photo (2x2) service collections.', serviceBonggo, true),
                 line('', 'Collection from Graduation Photo', 'Graduation photo service collections.', serviceGradPhoto, false),
                 line('', 'Collection from Wifi', 'Cooperative WiFi access fees.', serviceWifi, false),
