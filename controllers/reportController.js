@@ -4696,6 +4696,9 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         [/^buckles?\s*(&|and)\s*belts?$/i, 'Buckle & Belt'],
         [/^t\s*y\s*[o]?e\s*a\s*(&|and)\s*b$/i, 'Type A & B'],
         [/^type\s*c$/i, 'Type C'],
+        [/^p\.?\s*e\.?.*(?:t[\s-]*shirt|tshirt|\bshirt\b)/i, 'PE T-Shirt'],
+        [/^p\.?\s*e\.?.*\bshorts?\b/i, 'PE Shorts'],
+        [/^p\.?\s*e\.?.*(?:j\.?\s*pants?|jogging\s*pants?|\bpants?\b)/i, 'PE Jogging Pants'],
         [/^p\.?\s*e\.?(\s*uniforms?)?$/i, 'PE Uniform'],
         [/^lanyards?$/i, 'Lanyard'],
         [/^coveralls?$/i, 'Coverall'],
@@ -4957,7 +4960,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           } else if (profit > 0) {
             hasMerch = true;
             const descPart = it.description ? ` (${it.description})` : '';
-            bucketMerchByName(itName, cDate, profit, {
+            const merchBucketName = /^p\.?\s*e\.?(?:\s*uniforms?)?$/i.test(itName) && it.description
+              ? `${itName} ${it.description}`.trim()
+              : itName;
+            bucketMerchByName(merchBucketName, cDate, profit, {
               ...meta,
               particulars: `${itName || 'Merchandise'}${descPart}`
             });
