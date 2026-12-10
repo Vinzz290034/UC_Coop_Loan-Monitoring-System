@@ -1506,16 +1506,26 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
           }
           accountBreakdown[cleanAccName].total_amount += amt;
           accountBreakdown[cleanAccName].count += 1;
+          const isOfficeSupplies = /office\s*suppl/i.test(cleanAccName);
+          const detailRemarks = String(d.remarks || '').trim();
+          const detailRecipient = String(d.recipient || '').trim();
+          const resolvedPayee = isOfficeSupplies && detailRemarks
+            ? detailRemarks
+            : resolveVoucherDetailPayee(d, cv);
+          const resolvedParticulars = isOfficeSupplies && detailRemarks && detailRecipient
+            ? `${detailRecipient} — ${cv.particulars || 'Disbursement Voucher'}`
+            : (cv.particulars || 'Disbursement Voucher');
+
           accountBreakdown[cleanAccName].transactions.push({
             id: `cv-${cv.id}-${idx}`,
             voucher_id: cv.id || null,
             voucher_no: cv.voucher_no || 'CV',
             date: cv.voucher_date ? new Date(cv.voucher_date).toISOString().split('T')[0] : 'N/A',
-            particulars: cv.particulars || 'Disbursement Voucher',
+            particulars: resolvedParticulars,
             account_name: cleanAccName,
             category: cat,
             amount: amt,
-            payee: resolveVoucherDetailPayee(d, cv),
+            payee: resolvedPayee,
             remarks: d.remarks || cv.payee || ''
           });
 
@@ -1523,9 +1533,9 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
             id: `cv-${cv.id}-${idx}`,
             voucher_id: cv.id || null,
             voucher_no: cv.voucher_no || 'CV',
-            payee: resolveVoucherDetailPayee(d, cv),
+            payee: resolvedPayee,
             date: cv.voucher_date ? new Date(cv.voucher_date).toISOString().split('T')[0] : 'N/A',
-            particulars: cv.particulars || 'Disbursement Voucher',
+            particulars: resolvedParticulars,
             account_name: cleanAccName,
             category: cat,
             amount: amt,
