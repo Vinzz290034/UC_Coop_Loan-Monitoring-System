@@ -759,6 +759,30 @@ function CollectionPageContent() {
 
   // Sales Registry catalog state for top KPI header cards when on Sales Registry tab and auto-fill in collections
   const [salesCatalogItems, setSalesCatalogItems] = useState<any[]>([]);
+  const [onlyMissingCost, setOnlyMissingCost] = useState(false);
+
+  const isMerchCostCheckable = useCallback((it: any) => {
+    if (!it) return false;
+    if (String(it.item_type || '').toLowerCase() === 'service') return false;
+    const name = String(it.item || it.item_name || '').trim();
+    if (!name) return false;
+    if (/^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|print(?:ing)?|hardbound|lamination|(?:id\s*photo|photo\s*id)(?:\s*2x2)?|2x2|notarial|scoresheet|toga|alteration|service)/i.test(name)) {
+      return false;
+    }
+    const sp = parseFloat(String(it.selling_price || it.unit_price || 0)) || 0;
+    const rev = parseFloat(String(it.revenue || 0)) || 0;
+    return sp > 0 || rev > 0;
+  }, []);
+
+  const hasMissingMerchCost = useCallback((item: CollectionItem) => {
+    if (!['sales', 'sales_services'].includes(item.tab)) return false;
+    if (!Array.isArray(item.items) || item.items.length === 0) return false;
+    return item.items.some((it: any) => isMerchCostCheckable(it) && (parseFloat(String(it.cost_price || 0)) || 0) <= 0);
+  }, [isMerchCostCheckable]);
+
+  const missingCostCount = useMemo(() => {
+    return collections.filter(hasMissingMerchCost).length;
+  }, [collections, hasMissingMerchCost]);
   const serviceDropdownSuggestions = useMemo(() => {
     const seen = new Set<string>();
     const options: Array<{ item: string; description?: string }> = [];
@@ -1993,6 +2017,74 @@ function CollectionPageContent() {
     });
   };
 
+  const handleAutoFillEditCosts = useCallback(() => {
+    if (!editFormData || !Array.isArray(editFormData.items)) return;
+    const normalizeSizeToken = (s: string) => {
+      const t = s.trim().toLowerCase();
+      if (t === 's') return 'small';
+      if (t === 'm' || t === 'mediu') return 'medium';
+      if (t === 'l') return 'large';
+      return t;
+    };
+    const normalizeItemName = (raw: string) => {
+      let n = raw.trim().toLowerCase();
+      n = n.replace(/\s*-\s*(small|medium|large|xl|2xl|3xl|4xl|5xl|s|m|l|bsmt|bsmare|jhs|shs)\b/gi, '').trim();
+      n = n.replace(/\bpe\s*t[\s-]*shirt\b/i, 'pe shirt');
+      return n;
+    };
+
+    let updatedCount = 0;
+    const nextItems = (editFormData.items || []).map((it: any) => {
+      const curCp = parseFloat(String(it.cost_price || 0)) || 0;
+      const sp = parseFloat(String(it.selling_price || 0)) || 0;
+      if (curCp > 0 || !isMerchCostCheckable({ ...it, selling_price: sp })) return it;
+
+      const rawName = String(it.item || '').trim().toLowerCase();
+      const normName = normalizeItemName(rawName);
+      const desc = String(it.description || '').trim().toLowerCase();
+      const size = normalizeSizeToken(String(it.size || ''));
+
+      const candidates = salesCatalogItems.filter((c: any) => (parseFloat(String(c.cost_price || 0)) || 0) > 0);
+      const match =
+        candidates.find((c: any) => {
+          const cn = String(c.item_name || '').trim().toLowerCase();
+          const cd = String(c.description || '').trim().toLowerCase();
+          const cs = normalizeSizeToken(String(c.size || ''));
+          return (cn === rawName || cn === normName) && (!desc || cd === desc) && (!size || cs === size);
+        }) ||
+        candidates.find((c: any) => {
+          const cn = String(c.item_name || '').trim().toLowerCase();
+          const cs = normalizeSizeToken(String(c.size || ''));
+          return (cn === rawName || cn === normName) && (!size || cs === size);
+        }) ||
+        candidates.find((c: any) => {
+          const cn = String(c.item_name || '').trim().toLowerCase();
+          return cn === rawName || cn === normName;
+        });
+
+      if (!match) return it;
+      const matchedCp = parseFloat(String(match.cost_price || 0)) || 0;
+      if (matchedCp <= 0) return it;
+      updatedCount += 1;
+      const q = parseFloat(String(it.quantity || 1)) || 1;
+      const rev = q * sp;
+      return {
+        ...it,
+        cost_price: String(matchedCp),
+        revenue: rev,
+        gross_profit: rev - (q * matchedCp),
+      };
+    });
+
+    if (updatedCount > 0) {
+      setEditFormData((prev: any) => ({ ...prev, items: nextItems }));
+      setActionFeedback({ type: 'success', message: `Auto-filled cost for ${updatedCount} item(s) from Sales Registry.` });
+    } else {
+      setActionFeedback({ type: 'error', message: 'No matching Sales Registry cost found for the ₱0 cost items.' });
+    }
+    setTimeout(() => setActionFeedback(null), 4000);
+  }, [editFormData, isMerchCostCheckable, salesCatalogItems]);
+
   const handleEditServiceItemFieldChange = (index: number, field: keyof CollectionMerchandiseItem, value: string) => {
     setEditFormData((prev: any) => {
       const updated = (prev.service_items || []).map((it: any, i: number) => {
@@ -2358,6 +2450,9 @@ function CollectionPageContent() {
         if (selectedRemarks === 'sealed' && !isSealed) return false;
         if (selectedRemarks === 'edit' && isSealed) return false;
       }
+
+      // Missing Cost filter
+      if (onlyMissingCost && !hasMissingMerchCost(item)) return false;
 
       // Specific date filter (set via date picker or Collection Today / Invoices Issued Today cards)
       if (selectedDate) {
@@ -3784,6 +3879,30 @@ function CollectionPageContent() {
                 />
               </div>
 
+              {/* Missing Cost Filter Chip */}
+              {(missingCostCount > 0 || onlyMissingCost) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOnlyMissingCost(prev => !prev);
+                    setCurrentPage(1);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                    onlyMissingCost
+                      ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                      : 'border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300'
+                  }`}
+                  title="Show only Sales Receipts with ₱0 cost merchandise items"
+                >
+                  <span>Missing Cost</span>
+                  <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                    onlyMissingCost ? 'bg-white/25 text-white' : 'bg-amber-500/20 text-amber-900 dark:text-amber-200'
+                  }`}>
+                    {missingCostCount}
+                  </span>
+                </button>
+              )}
+
               {/* Import Excel */}
               <button
                 type="button"
@@ -4266,6 +4385,13 @@ function CollectionPageContent() {
                           <span className="font-mono text-primary dark:text-secondary hover:underline">
                             {item.or_no ? item.or_no.replace(/^INV#\s*/i, '') : ''}
                           </span>
+                          {hasMissingMerchCost(item) && (
+                            <div className="mt-0.5">
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 text-[9px] font-bold uppercase tracking-wider">
+                                ₱0 Cost
+                              </span>
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-3 whitespace-nowrap text-neutral-600 dark:text-neutral-400">
                           {item.date ? new Date(item.date).toLocaleDateString() : '—'}
@@ -6128,6 +6254,16 @@ function CollectionPageContent() {
                                 </button>
                               );
                             })()}
+                            {(editFormData.items || []).some((it: any) => isMerchCostCheckable(it) && (parseFloat(String(it.cost_price || 0)) || 0) <= 0) && (
+                              <button
+                                type="button"
+                                onClick={handleAutoFillEditCosts}
+                                className="px-2.5 py-1 rounded-lg border border-amber-500/50 bg-amber-500/15 text-[10.5px] font-bold text-amber-800 dark:text-amber-300 hover:bg-amber-500/25 transition-colors cursor-pointer"
+                                title="Auto-fill ₱0 cost items from Sales Registry catalog"
+                              >
+                                Auto-Fill Costs
+                              </button>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleEditAddMultipleItems(5)}

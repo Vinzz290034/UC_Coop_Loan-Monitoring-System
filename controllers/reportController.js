@@ -4720,6 +4720,15 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         [/^gala$/i, 'Gala'],
         [/^swim+ing$/i, 'Swimming']
       ];
+      if (/^gala[\s-]+(.+)$/i.test(cleaned)) {
+        const variant = cleaned
+          .replace(/^gala[\s-]+/i, '')
+          .replace(/[()]/g, '')
+          .trim()
+          .toLowerCase()
+          .replace(/\b[a-z]/g, c => c.toUpperCase());
+        return `Gala (${variant})`;
+      }
       if (/^lanyards?[\s-]+(.+)$/i.test(cleaned)) {
         const rawDept = cleaned.replace(/^lanyards?[\s-]+/i, '').replace(/[()]/g, '').trim().toUpperCase();
         if (rawDept === 'HM' || rawDept === 'DHM') return 'Lanyard (DHM)';
@@ -4966,7 +4975,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           } else if (profit > 0) {
             hasMerch = true;
             const descPart = it.description ? ` (${it.description})` : '';
-            const merchBucketName = (/^p\.?\s*e\.?(?:\s*uniforms?)?$/i.test(itName) || /^lanyards?$/i.test(itName)) && it.description
+            const merchBucketName = (/^p\.?\s*e\.?(?:\s*uniforms?)?$/i.test(itName) || /^lanyards?$/i.test(itName) || /^gala$/i.test(itName)) && it.description
               ? `${itName} ${it.description}`.trim()
               : itName;
             bucketMerchByName(merchBucketName, cDate, profit, {
