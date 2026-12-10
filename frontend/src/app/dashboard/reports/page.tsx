@@ -177,6 +177,7 @@ function ReportsPageContent() {
   const [recipientSearch, setRecipientSearch] = useState('');
   const [accountsVersion, setAccountsVersion] = useState(0);
   const [selectedRecipientModal, setSelectedRecipientModal] = useState<any | null>(null);
+  const [recipientModalTypeFilter, setRecipientModalTypeFilter] = useState<'all' | 'Honorarium' | 'Allowances' | 'Wages' | 'Salary'>('all');
   const [selectedAccountModal, setSelectedAccountModal] = useState<any | null>(null);
   const [accountModalSearch, setAccountModalSearch] = useState('');
   const [selectedMerchandiseModal, setSelectedMerchandiseModal] = useState<any | null>(null);
@@ -916,6 +917,7 @@ function ReportsPageContent() {
 
   const closeRecipientModal = useCallback(() => {
     setSelectedRecipientModal(null);
+    setRecipientModalTypeFilter('all');
     autoOpenedRef.current = null;
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
@@ -4924,32 +4926,88 @@ function ReportsPageContent() {
               </button>
             </div>
 
-            {/* Breakdown summary pills */}
+            {/* Clickable Breakdown Filter Pills */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center text-xs">
-              <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60">
-                <div className="text-[10px] text-amber-700 dark:text-amber-300 font-bold uppercase">Honorarium</div>
-                <div className="font-mono font-black text-amber-900 dark:text-amber-200 mt-0.5">{fmt(selectedRecipientModal.total_honorarium)}</div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-teal-50 dark:bg-teal-950/40 border border-teal-200 dark:border-teal-900/60">
-                <div className="text-[10px] text-teal-700 dark:text-teal-300 font-bold uppercase">Allowances</div>
-                <div className="font-mono font-black text-teal-900 dark:text-teal-200 mt-0.5">{fmt(selectedRecipientModal.total_allowances)}</div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-900/60">
-                <div className="text-[10px] text-indigo-700 dark:text-indigo-300 font-bold uppercase">Wages</div>
-                <div className="font-mono font-black text-indigo-900 dark:text-indigo-200 mt-0.5">{fmt(selectedRecipientModal.total_wages)}</div>
-              </div>
-              <div className="p-2.5 rounded-xl bg-violet-50 dark:bg-violet-950/40 border border-violet-200 dark:border-violet-900/60">
-                <div className="text-[10px] text-violet-700 dark:text-violet-300 font-bold uppercase">Salary</div>
-                <div className="font-mono font-black text-violet-900 dark:text-violet-200 mt-0.5">{fmt(selectedRecipientModal.total_salary || 0)}</div>
-              </div>
+              {[
+                {
+                  key: 'Honorarium' as const,
+                  label: 'Honorarium',
+                  amount: selectedRecipientModal.total_honorarium,
+                  baseClass: 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-900/60 hover:border-amber-400',
+                  activeClass: 'ring-2 ring-amber-400 border-amber-400 shadow-sm',
+                  labelClass: 'text-amber-700 dark:text-amber-300',
+                  amountClass: 'text-amber-900 dark:text-amber-200',
+                },
+                {
+                  key: 'Allowances' as const,
+                  label: 'Allowances',
+                  amount: selectedRecipientModal.total_allowances,
+                  baseClass: 'bg-teal-50 dark:bg-teal-950/40 border-teal-200 dark:border-teal-900/60 hover:border-teal-400',
+                  activeClass: 'ring-2 ring-teal-400 border-teal-400 shadow-sm',
+                  labelClass: 'text-teal-700 dark:text-teal-300',
+                  amountClass: 'text-teal-900 dark:text-teal-200',
+                },
+                {
+                  key: 'Wages' as const,
+                  label: 'Wages',
+                  amount: selectedRecipientModal.total_wages,
+                  baseClass: 'bg-indigo-50 dark:bg-indigo-950/40 border-indigo-200 dark:border-indigo-900/60 hover:border-indigo-400',
+                  activeClass: 'ring-2 ring-indigo-400 border-indigo-400 shadow-sm',
+                  labelClass: 'text-indigo-700 dark:text-indigo-300',
+                  amountClass: 'text-indigo-900 dark:text-indigo-200',
+                },
+                {
+                  key: 'Salary' as const,
+                  label: 'Salary',
+                  amount: selectedRecipientModal.total_salary || 0,
+                  baseClass: 'bg-violet-50 dark:bg-violet-950/40 border-violet-200 dark:border-violet-900/60 hover:border-violet-400',
+                  activeClass: 'ring-2 ring-violet-400 border-violet-400 shadow-sm',
+                  labelClass: 'text-violet-700 dark:text-violet-300',
+                  amountClass: 'text-violet-900 dark:text-violet-200',
+                },
+              ].map(box => {
+                const isActive = recipientModalTypeFilter === box.key;
+                const isDimmed = recipientModalTypeFilter !== 'all' && !isActive;
+                return (
+                  <button
+                    key={box.key}
+                    type="button"
+                    onClick={() => setRecipientModalTypeFilter(prev => (prev === box.key ? 'all' : box.key))}
+                    title={isActive ? `Show all transaction types` : `Filter by ${box.label}`}
+                    className={`p-2.5 rounded-xl border transition-all cursor-pointer text-center ${box.baseClass} ${
+                      isActive ? box.activeClass : ''
+                    } ${isDimmed ? 'opacity-50 hover:opacity-85' : ''}`}
+                  >
+                    <div className={`text-[10px] font-bold uppercase ${box.labelClass}`}>{box.label}</div>
+                    <div className={`font-mono font-black mt-0.5 ${box.amountClass}`}>{fmt(box.amount)}</div>
+                  </button>
+                );
+              })}
             </div>
 
             {/* Itemized Transactions Table */}
+            {(() => {
+              const allRecTxs = selectedRecipientModal.transactions || [];
+              const filteredRecTxs = recipientModalTypeFilter === 'all'
+                ? allRecTxs
+                : allRecTxs.filter((t: any) => String(t.type || '').toLowerCase() === recipientModalTypeFilter.toLowerCase());
+              return (
             <div className="flex-1 flex flex-col border border-neutral-200 dark:border-neutral-800 rounded-2xl overflow-hidden min-h-[180px] max-h-[380px]">
               <div className="px-3 py-2 bg-emerald-50/70 dark:bg-emerald-950/40 border-b border-emerald-200/80 dark:border-emerald-900/60 flex items-center justify-between text-[11px] text-neutral-500 shrink-0">
-                <span className="font-bold text-emerald-900 dark:text-emerald-300">
-                  Transaction Records ({selectedRecipientModal.transactions?.length || 0})
-                </span>
+                <div className="flex items-center gap-2">
+                  <span className="font-bold text-emerald-900 dark:text-emerald-300">
+                    Transaction Records ({filteredRecTxs.length}{recipientModalTypeFilter !== 'all' ? ` of ${allRecTxs.length}` : ''})
+                  </span>
+                  {recipientModalTypeFilter !== 'all' && (
+                    <button
+                      type="button"
+                      onClick={() => setRecipientModalTypeFilter('all')}
+                      className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-800 dark:text-emerald-300 cursor-pointer transition-colors"
+                    >
+                      {recipientModalTypeFilter} ×
+                    </button>
+                  )}
+                </div>
                 <span className="text-[10px] text-neutral-400 flex items-center gap-1">
                   <ExternalLink className="w-3 h-3 text-emerald-600" />
                   Click row to view check voucher
@@ -4967,7 +5025,13 @@ function ReportsPageContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
-                  {(selectedRecipientModal.transactions || []).map((t: any, idx: number) => {
+                  {filteredRecTxs.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-6 text-center text-xs text-neutral-500 dark:text-neutral-400">
+                        No {recipientModalTypeFilter} payouts recorded for {selectedRecipientModal.name}.
+                      </td>
+                    </tr>
+                  ) : filteredRecTxs.map((t: any, idx: number) => {
                     const hasVoucher = Boolean(t.voucher_no && t.voucher_no !== '—');
                     return (
                       <tr
@@ -5029,6 +5093,8 @@ function ReportsPageContent() {
               </table>
               </div>
             </div>
+              );
+            })()}
 
             <div className="flex justify-end pt-2">
               <button
