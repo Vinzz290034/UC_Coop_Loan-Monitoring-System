@@ -1506,13 +1506,13 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
           }
           accountBreakdown[cleanAccName].total_amount += amt;
           accountBreakdown[cleanAccName].count += 1;
-          const isOfficeSupplies = /office\s*suppl/i.test(cleanAccName);
+          const useRemarksAsPayee = /office\s*suppl|communication/i.test(cleanAccName);
           const detailRemarks = String(d.remarks || '').trim();
           const detailRecipient = String(d.recipient || '').trim();
-          const resolvedPayee = isOfficeSupplies && detailRemarks
+          const resolvedPayee = useRemarksAsPayee && detailRemarks
             ? detailRemarks
             : resolveVoucherDetailPayee(d, cv);
-          const resolvedParticulars = isOfficeSupplies && detailRemarks && detailRecipient
+          const resolvedParticulars = useRemarksAsPayee && detailRemarks && detailRecipient
             ? `${detailRecipient} — ${cv.particulars || 'Disbursement Voucher'}`
             : (cv.particulars || 'Disbursement Voucher');
 
