@@ -1506,7 +1506,7 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
           }
           accountBreakdown[cleanAccName].total_amount += amt;
           accountBreakdown[cleanAccName].count += 1;
-          const useRemarksAsPayee = /office\s*suppl|communication/i.test(cleanAccName);
+          const useRemarksAsPayee = /office\s*suppl|communication|meeting|conference|assembly|seminar|training|ga\s*20|meal|snack|food\s*budget/i.test(cleanAccName);
           const detailRemarks = String(d.remarks || '').trim();
           const detailRecipient = String(d.recipient || '').trim();
           const resolvedPayee = useRemarksAsPayee && detailRemarks
