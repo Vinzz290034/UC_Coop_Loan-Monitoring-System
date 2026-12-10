@@ -4720,6 +4720,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         [/^gala$/i, 'Gala'],
         [/^swim+ing$/i, 'Swimming']
       ];
+      if (/^lanyards?\s+(.+)$/i.test(cleaned)) {
+        const dept = cleaned.replace(/^lanyards?\s+/i, '').trim().toUpperCase();
+        return `Lanyard (${dept})`;
+      }
       for (const [pattern, label] of canonicalRules) {
         if (pattern.test(lower)) return label;
       }
@@ -4960,7 +4964,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           } else if (profit > 0) {
             hasMerch = true;
             const descPart = it.description ? ` (${it.description})` : '';
-            const merchBucketName = /^p\.?\s*e\.?(?:\s*uniforms?)?$/i.test(itName) && it.description
+            const merchBucketName = (/^p\.?\s*e\.?(?:\s*uniforms?)?$/i.test(itName) || /^lanyards?$/i.test(itName)) && it.description
               ? `${itName} ${it.description}`.trim()
               : itName;
             bucketMerchByName(merchBucketName, cDate, profit, {
