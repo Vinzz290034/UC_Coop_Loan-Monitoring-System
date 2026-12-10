@@ -4932,7 +4932,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           const sp = parseFloat(String(it.selling_price || it.unit_price || 0)) || 0;
           const rawCp = parseFloat(String(it.cost_price || 0)) || 0;
           const cp = rawCp > 0 ? rawCp : lookupCatalogCost(itName, it.description, it.size);
-          const rev = parseFloat(String(it.revenue)) || (q * sp) || 0;
+          const rev = (q > 0 && sp > 0) ? (q * sp) : (parseFloat(String(it.revenue)) || 0);
           const savedProfit = parseFloat(String(it.gross_profit));
           const profit =
             rawCp > 0 && it.gross_profit !== undefined && it.gross_profit !== null && it.gross_profit !== '' && !Number.isNaN(savedProfit)
