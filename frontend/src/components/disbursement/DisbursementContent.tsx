@@ -7019,7 +7019,7 @@ export function DisbursementContent({
                       {isReplenish ? (
                         <>
                           {/* Sticky Banner + Row Search Filter + Column Header */}
-                          <div className="sticky -top-5 sm:-top-6 z-40 rounded-t-2xl overflow-hidden shadow-xs">
+                          <div className="sticky -top-5 sm:-top-6 z-[120] rounded-t-2xl overflow-hidden shadow-md bg-[#064e3b]">
                             <div className="bg-[#064e3b] text-white py-2 px-3 flex flex-wrap items-center justify-between gap-2">
                               <span className="font-bold text-xs uppercase tracking-wider">TRANSACTION DETAILS</span>
                               <div className="flex items-center gap-2">
@@ -7052,7 +7052,7 @@ export function DisbursementContent({
                             </div>
 
                             {/* Table Column Header for Replenishment */}
-                            <div className={`grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950 font-bold text-[10px] uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 gap-2 border-b border-emerald-950/10 items-center`}>
+                            <div className={`grid ${replenishType === 'rf' ? 'grid-cols-[28px_105px_85px_1.2fr_1fr_0.95fr_95px_95px_42px]' : 'grid-cols-[32px_115px_105px_1.4fr_1.1fr_95px_95px_42px]'} px-3 py-2 bg-[#ecfdf5] dark:bg-[#042f24] font-bold text-[10px] uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 gap-2 border-b border-emerald-950/10 items-center`}>
                               <div className="text-center">#</div>
                               <div>Date</div>
                               <div>{getTransactionRefHeader(editCvFormData.folder_name, editCvFormData.rf_classification)}</div>
@@ -7350,7 +7350,7 @@ export function DisbursementContent({
                       ) : (
                         <>
                           {/* Sticky Search Filter + Standard Column Header */}
-                          <div className="sticky -top-5 sm:-top-6 z-40 rounded-t-2xl overflow-hidden shadow-xs">
+                          <div className="sticky -top-5 sm:-top-6 z-[120] rounded-t-2xl overflow-hidden shadow-md bg-[#064e3b]">
                             <div className="bg-[#064e3b] text-white py-2 px-3 flex flex-wrap items-center justify-between gap-2">
                               <span className="font-bold text-xs uppercase tracking-wider">BREAKDOWN ROWS</span>
                               <div className="flex items-center gap-2">
@@ -7381,7 +7381,7 @@ export function DisbursementContent({
                                 )}
                               </div>
                             </div>
-                            <div className="grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 bg-[#ecfdf5] dark:bg-emerald-950 text-[10px] font-bold uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 items-center gap-2 border-b border-emerald-950/10">
+                            <div className="grid grid-cols-[32px_115px_1.4fr_1.1fr_95px_95px_32px] px-3 py-2 bg-[#ecfdf5] dark:bg-[#042f24] text-[10px] font-bold uppercase tracking-wider text-[#064e3b] dark:text-emerald-300 items-center gap-2 border-b border-emerald-950/10">
                               <div className="text-center font-bold">#</div>
                               <div>Date</div>
                               <div>Book of Account</div>
