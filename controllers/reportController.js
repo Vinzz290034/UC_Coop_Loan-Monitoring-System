@@ -1262,6 +1262,15 @@ export function normalizeRecipientName(rawName) {
   return clean;
 }
 
+const isNonPersonRecipientLabel = (raw) => {
+  const clean = String(raw || '').trim();
+  if (!clean) return true;
+  return (
+    /^(n\/?a|none|unknown|test|increase|additional)$/i.test(clean) ||
+    /\b(sunday\s*work|sundays?;?\s*\d*\s*days?|representation\s*allowance|cda\s*representative|salary\s*increase)\b/i.test(clean)
+  );
+};
+
 export const getExpensesBreakdownReport = async (req, res, next) => {
   try {
     const { period, year, month, date } = parsePeriodParams(req.query);
@@ -1332,11 +1341,7 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
       if (!isH && !isA && !isS && !isW) return;
 
       const normName = normalizeRecipientName(rawRecipient);
-      if (
-        !normName ||
-        /^(n\/?a|none|unknown|test)$/i.test(normName) ||
-        /\b(sunday\s*work|sundays?;?\s*\d*\s*days?|representation\s*allowance|cda\s*representative)\b/i.test(normName)
-      ) {
+      if (!normName || isNonPersonRecipientLabel(normName)) {
         return;
       }
 
@@ -1521,8 +1526,12 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
             remarks: d.remarks || cv.payee || ''
           });
 
+          const candidateRecipient =
+            !isNonPersonRecipientLabel(d.recipient)
+              ? d.recipient
+              : (!isNonPersonRecipientLabel(d.remarks) ? d.remarks : (cv.payee || ''));
           recordRecipientCompensation(
-            d.recipient || d.remarks || cv.payee || '',
+            candidateRecipient,
             amt,
             cleanAccName,
             d.category || '',
