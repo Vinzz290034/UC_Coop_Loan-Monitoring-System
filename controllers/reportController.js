@@ -1271,6 +1271,12 @@ const isNonPersonRecipientLabel = (raw) => {
   );
 };
 
+const resolveVoucherDetailPayee = (d, cv, fallback = '') => {
+  if (!isNonPersonRecipientLabel(d?.recipient)) return String(d.recipient).trim();
+  if (!isNonPersonRecipientLabel(d?.remarks)) return String(d.remarks).trim();
+  return String(cv?.payee || '').trim() || fallback;
+};
+
 export const getExpensesBreakdownReport = async (req, res, next) => {
   try {
     const { period, year, month, date } = parsePeriodParams(req.query);
@@ -1509,7 +1515,7 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
             account_name: cleanAccName,
             category: cat,
             amount: amt,
-            payee: d.recipient || d.remarks || cv.payee || '',
+            payee: resolveVoucherDetailPayee(d, cv),
             remarks: d.remarks || cv.payee || ''
           });
 
@@ -1517,7 +1523,7 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
             id: `cv-${cv.id}-${idx}`,
             voucher_id: cv.id || null,
             voucher_no: cv.voucher_no || 'CV',
-            payee: d.recipient || d.remarks || cv.payee || '',
+            payee: resolveVoucherDetailPayee(d, cv),
             date: cv.voucher_date ? new Date(cv.voucher_date).toISOString().split('T')[0] : 'N/A',
             particulars: cv.particulars || 'Disbursement Voucher',
             account_name: cleanAccName,
@@ -1526,12 +1532,8 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
             remarks: d.remarks || cv.payee || ''
           });
 
-          const candidateRecipient =
-            !isNonPersonRecipientLabel(d.recipient)
-              ? d.recipient
-              : (!isNonPersonRecipientLabel(d.remarks) ? d.remarks : (cv.payee || ''));
           recordRecipientCompensation(
-            candidateRecipient,
+            resolveVoucherDetailPayee(d, cv),
             amt,
             cleanAccName,
             d.category || '',
@@ -3222,7 +3224,7 @@ export const getBooksOfAccountsReport = async (req, res, next) => {
                 voucher_no: cv.voucher_no,
                 voucher_id: cv.id,
                 particulars: d.particulars || cv.particulars || 'Disbursement Debit',
-                payee: d.recipient || d.remarks || cv.payee || '—',
+                payee: resolveVoucherDetailPayee(d, cv, '—'),
                 source: 'Check Voucher'
               }
             );
@@ -6118,7 +6120,7 @@ export const getBookOfAccountsEntries = async (req, res, next) => {
             date: dateStr,
             particulars: cv.particulars || 'Disbursement Voucher',
             category: d.is_credit || rawVal < 0 ? 'Credit' : 'Debit',
-            payee: d.recipient || d.remarks || cv.payee || '',
+            payee: resolveVoucherDetailPayee(d, cv),
             remarks: d.remarks || cv.payee || ''
           });
         });
