@@ -1258,7 +1258,7 @@ export function normalizeRecipientName(rawName) {
   if (clean === 'Chinette Lamoste') clean = 'Chinnette Lamoste';
   if (/^Ma\.?\s+Theres[ae]\s+Martini?ez$/i.test(clean)) clean = 'Ma. Theresa Martinez';
   if (/^Eucli[do](?:\s+John)?\s+Ill?ustrisimo$/i.test(clean)) clean = 'Euclid John Ilustrisimo';
-  if (/^Guil?lermo\s+Diluvio$/i.test(clean)) clean = 'Guillermo Diluvio';
+  if (/^Guil?lermo\s+Diluvio(?:\s+Jr\.?)?$/i.test(clean)) clean = 'Guillermo Diluvio Jr.';
   return clean;
 }
 
