@@ -1508,12 +1508,9 @@ export const getExpensesBreakdownReport = async (req, res, next) => {
           accountBreakdown[cleanAccName].count += 1;
           const useRemarksAsPayee = /office\s*suppl|communication|meeting|conference|assembly|seminar|training|ga\s*20|meal|snack|food\s*budget/i.test(cleanAccName);
           const detailRemarks = String(d.remarks || '').trim();
-          const detailRecipient = String(d.recipient || '').trim();
-          const resolvedPayee = useRemarksAsPayee && detailRemarks
-            ? detailRemarks
-            : resolveVoucherDetailPayee(d, cv);
-          const resolvedParticulars = useRemarksAsPayee && detailRemarks && detailRecipient
-            ? `${detailRecipient} — ${cv.particulars || 'Disbursement Voucher'}`
+          const resolvedPayee = resolveVoucherDetailPayee(d, cv);
+          const resolvedParticulars = useRemarksAsPayee && detailRemarks
+            ? (cv.particulars ? `${detailRemarks} (${cv.particulars})` : detailRemarks)
             : (cv.particulars || 'Disbursement Voucher');
 
           accountBreakdown[cleanAccName].transactions.push({
