@@ -3547,7 +3547,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       ap_others: { cur: 39965.00, prev: 0.00 },
       loans_payable: { cur: 1860000.00, prev: 0.00 },
       accrued_expenses: { cur: 1780.00, prev: 0.00 },
-      due_cetf_apex: { cur: 0.00, prev: 20699.35 },
+      due_cetf_apex: { cur: 52001.22, prev: 52001.22 },
       clpp_premium: { cur: 581.40, prev: 0.00 },
       insurance_payable: { cur: 2423.35, prev: 0.00 },
       locker_deposit_payable: { cur: 0.00, prev: 0.00 },
@@ -3712,7 +3712,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
         // They leave the P&L but still move cash, so each one is mirrored on the matching Balance Sheet line.
         const rc = sooCur.reclass || {};
         const rcAt = (key, m) => (rc[key] || [])[m] || 0;
-        const cum = { purchases: 0, cogs: 0, capexOE: 0, capexFF: 0, repay: 0, withdraw: 0, ee: 0, cetf: 0, reserve: 0, optional: 0, cdf: 0, refund: 0, lockerDep: 0 };
+        const cum = { purchases: 0, cogs: 0, capexOE: 0, capexFF: 0, repay: 0, withdraw: 0, ee: 0, cetf: 0, dueCetfApex: 0, reserve: 0, optional: 0, cdf: 0, refund: 0, lockerDep: 0 };
         // Run through all 12 months (January to December)
         const MONTH_NAMES_FS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         for (let m = 0; m < 12; m++) {
@@ -3742,6 +3742,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           cum.withdraw += rcAt('withdrawals', m);
           cum.ee += rcAt('ee_remittances', m);
           cum.cetf += rcAt('cetf_remittance', m);
+          cum.dueCetfApex += rcAt('due_cetf_apex_payment', m);
           cum.reserve += rcAt('reserve_fund_deduction', m);
           cum.optional += rcAt('optional_fund_deduction', m);
           cum.cdf += rcAt('community_dev_fund_deduction', m);
@@ -3749,7 +3750,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           cum.lockerDep += rcAt('locker_deposits', m);
 
           // Net cash effect = P&L result + COGS (non-cash, inventory release) + locker deposits (liability) - every non-expense cash outflow
-          const cashAdj = cum.cogs + cum.lockerDep - cum.purchases - cum.capexOE - cum.capexFF - cum.repay - cum.withdraw - cum.ee - cum.cetf - cum.reserve - cum.optional - cum.cdf - cum.refund;
+          const cashAdj = cum.cogs + cum.lockerDep - cum.purchases - cum.capexOE - cum.capexFF - cum.repay - cum.withdraw - cum.ee - cum.cetf - cum.dueCetfApex - cum.reserve - cum.optional - cum.cdf - cum.refund;
           const cashNet = cumNetCur + cashAdj;
 
           stores.inv_net_movement.current[m] += cum.purchases - cum.cogs;
@@ -3758,6 +3759,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           stores.loans_payable.current[m] -= cum.repay;
           stores.common_shares.current[m] -= cum.withdraw;
           stores.ap_others.current[m] -= cum.ee;
+          stores.due_cetf_apex.current[m] -= cum.dueCetfApex;
           stores.reserve_fund.current[m] -= cum.reserve;
           stores.cetf_fund.current[m] -= cum.cetf;
           stores.optional_fund.current[m] -= cum.optional;
@@ -3811,7 +3813,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           }
         });
         const statutoryTxsByKey = rc.statutory_transactions || {};
-        ['reserve_fund', 'cetf_fund', 'optional_fund', 'community_dev_fund'].forEach((fundKey) => {
+        ['due_cetf_apex', 'reserve_fund', 'cetf_fund', 'optional_fund', 'community_dev_fund'].forEach((fundKey) => {
           if (Array.isArray(statutoryTxsByKey[fundKey])) {
             stores[fundKey].transactions.push(...statutoryTxsByKey[fundKey]);
           }
@@ -5126,10 +5128,12 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       withdrawals: zeros(),
       ee_remittances: zeros(),
       cetf_remittance: zeros(),
+      due_cetf_apex_payment: zeros(),
       reserve_fund_deduction: zeros(),
       optional_fund_deduction: zeros(),
       community_dev_fund_deduction: zeros(),
       statutory_transactions: {
+        due_cetf_apex: [],
         reserve_fund: [],
         cetf_fund: [],
         optional_fund: [],
@@ -5156,6 +5160,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       if (/\bEE\s*share\b|payable\s*premium|insurance\s*payable|payment\s*to\s*climbs|climbs.*remittance/i.test(acc)) return 'ee_remittances';
       if (/withdrawal/i.test(acc)) return 'withdrawals';
       if (/reserve\s*fund|general\s*reserve/i.test(acc)) return 'reserve_fund_deduction';
+      if (/due\s*to\s*cetf|cetf\s*[-–—]?\s*apex|apex\s*org/i.test(acc)) return 'due_cetf_apex_payment';
       if (/cetf|education\s*(?:&|and)?\s*training\s*fund|\betf\b/i.test(acc)) return 'cetf_remittance';
       if (/optional\s*fund/i.test(acc)) return 'optional_fund_deduction';
       if (/community\s*dev(?:elopment)?\s*fund|\bcdf\b/i.test(acc)) return 'community_dev_fund_deduction';
@@ -5218,6 +5223,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           if (nonExpense !== 'transfer' && which === 'current') {
             reclass[nonExpense][mIdx] += amt;
             const statutoryStoreMap = {
+              due_cetf_apex_payment: 'due_cetf_apex',
               reserve_fund_deduction: 'reserve_fund',
               cetf_remittance: 'cetf_fund',
               optional_fund_deduction: 'optional_fund',

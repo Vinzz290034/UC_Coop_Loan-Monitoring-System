@@ -52,7 +52,7 @@ export const OPENING_BASELINE = {
   ap_others: { label: 'Accounts Payable - Others', type: 'Liabilities', normal: 'credit', cur: 39965.00, prev: 0.00 },
   loans_payable: { label: 'Loans Payable', type: 'Liabilities', normal: 'credit', cur: 1860000.00, prev: 0.00 },
   accrued_expenses: { label: 'Accrued Expenses', type: 'Liabilities', normal: 'credit', cur: 1780.00, prev: 0.00 },
-  due_cetf_apex: { label: 'Due to CETF - Apex Organization', type: 'Liabilities', normal: 'credit', cur: 0.00, prev: 20699.35 },
+  due_cetf_apex: { label: 'Due to CETF - Apex Organization', type: 'Liabilities', normal: 'credit', cur: 52001.22, prev: 52001.22 },
   clpp_premium: { label: 'CLPP Premium Payable', type: 'Liabilities', normal: 'credit', cur: 581.40, prev: 0.00 },
   insurance_payable: { label: 'Insurance Payable', type: 'Liabilities', normal: 'credit', cur: 2423.35, prev: 0.00 },
   other_payables: { label: 'Other Payables', type: 'Liabilities', normal: 'credit', cur: 0.00, prev: 991.40 },
@@ -297,6 +297,9 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       trimmed = trimmed.split(';')[0].trim();
     }
     if (!trimmed) return '';
+    if (/^(?:cetf(?:\s*subsidy|\s*[-–—]|\s*training|\s*seminar|\s*fund)?|education\s*(?:&|and)?\s*training\s*fund(?:\s*\(cetf\))?)$/i.test(trimmed)) {
+      return 'Education & Training Fund (CETF)';
+    }
     const lower = trimmed.toLowerCase();
     if (coaTitleByLower.has(lower)) return coaTitleByLower.get(lower);
     const cKey = canonicalKey(trimmed);
