@@ -9,17 +9,28 @@ async function resolveMemberUuidForCollection(db, collectionRow) {
       [rawMemberId]
     );
     if (mRes.rowCount > 0) return mRes.rows[0].id;
+
+    // Fallback: match old member_no stored in savings account number (e.g. "2026-331" -> "SAV-2026331")
+    const compactId = rawMemberId.replace(/[^a-zA-Z0-9]/g, '');
+    if (compactId) {
+      const savRes = await db.query(
+        `SELECT member_id FROM savings_accounts WHERE UPPER(account_number) = UPPER($1) LIMIT 1`,
+        [`SAV-${compactId}`]
+      );
+      if (savRes.rowCount > 0 && savRes.rows[0].member_id) return savRes.rows[0].member_id;
+    }
   }
   const rawName = collectionRow.payor_name ? String(collectionRow.payor_name).trim() : '';
   if (rawName) {
+    const normName = rawName.replace(/[,\s]+/g, ' ').trim();
     const nRes = await db.query(
       `SELECT id FROM members
-       WHERE LOWER(TRIM(CONCAT_WS(' ', first_name, middle_name, last_name))) = LOWER($1)
-          OR LOWER(TRIM(CONCAT_WS(' ', first_name, last_name))) = LOWER($1)
-          OR LOWER(TRIM(CONCAT(last_name, ', ', first_name))) = LOWER($1)
-          OR LOWER(TRIM(CONCAT(last_name, ', ', first_name, ' ', COALESCE(middle_name, '')))) = LOWER($1)
+       WHERE LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, middle_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, middle_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
        LIMIT 2`,
-      [rawName]
+      [normName]
     );
     if (nRes.rowCount === 1) return nRes.rows[0].id;
   }
