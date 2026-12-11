@@ -2028,11 +2028,15 @@ function CollectionPageContent() {
     };
     const normalizeItemName = (raw: string) => {
       let n = raw.trim().toLowerCase();
-      n = n.replace(/\s*-\s*(small|medium|large|xl|2xl|3xl|4xl|5xl|s|m|l|bsmt|bsmare|jhs|shs)\b/gi, '').trim();
+      n = n.replace(/\([^)]*\)/g, ' ');
+      n = n.replace(/\s*-\s*(small|medium|large|xl|2xl|3xl|4xl|5xl|s|m|l|bsmt|bsmare|jhs|shs|bundle\s*[abc])\b/gi, ' ');
+      n = n.replace(/\b(uniform|set)\b/gi, ' ');
       n = n.replace(/\bpe\s*t[\s-]*shirt\b/i, 'pe shirt');
+      n = n.replace(/\s+/g, ' ').trim();
       return n;
     };
 
+    const candidates = salesCatalogItems.filter((c: any) => (parseFloat(String(c.cost_price || 0)) || 0) > 0);
     let updatedCount = 0;
     const nextItems = (editFormData.items || []).map((it: any) => {
       const curCp = parseFloat(String(it.cost_price || 0)) || 0;
@@ -2043,27 +2047,38 @@ function CollectionPageContent() {
       const normName = normalizeItemName(rawName);
       const desc = String(it.description || '').trim().toLowerCase();
       const size = normalizeSizeToken(String(it.size || ''));
+      const rawCombined = `${rawName} ${desc}`.trim();
 
-      const candidates = salesCatalogItems.filter((c: any) => (parseFloat(String(c.cost_price || 0)) || 0) > 0);
-      const match =
-        candidates.find((c: any) => {
-          const cn = String(c.item_name || '').trim().toLowerCase();
-          const cd = String(c.description || '').trim().toLowerCase();
-          const cs = normalizeSizeToken(String(c.size || ''));
-          return (cn === rawName || cn === normName) && (!desc || cd === desc) && (!size || cs === size);
-        }) ||
-        candidates.find((c: any) => {
-          const cn = String(c.item_name || '').trim().toLowerCase();
-          const cs = normalizeSizeToken(String(c.size || ''));
-          return (cn === rawName || cn === normName) && (!size || cs === size);
-        }) ||
-        candidates.find((c: any) => {
-          const cn = String(c.item_name || '').trim().toLowerCase();
-          return cn === rawName || cn === normName;
-        });
+      let bestMatch: any = null;
+      let bestScore = 0;
 
-      if (!match) return it;
-      const matchedCp = parseFloat(String(match.cost_price || 0)) || 0;
+      for (const c of candidates) {
+        const cn = String(c.item_name || '').trim().toLowerCase();
+        const normCn = normalizeItemName(cn);
+        const cd = String(c.description || '').trim().toLowerCase();
+        const cs = normalizeSizeToken(String(c.size || ''));
+        const csp = parseFloat(String(c.selling_price || 0)) || 0;
+
+        let score = 0;
+        if (cn === rawName) score += 50;
+        else if (normCn && normCn === normName) score += 40;
+        else if (normName && normCn && (normName.includes(normCn) || normCn.includes(normName))) score += 25;
+        else if (cn && rawCombined.includes(cn)) score += 20;
+        else continue;
+
+        if (desc && cd && (cd === desc || cd.includes(desc) || desc.includes(cd))) score += 15;
+        if (cd && rawName.includes(cd)) score += 10;
+        if (size && cs && cs === size) score += 15;
+        if (sp > 0 && csp > 0 && Math.abs(sp - csp) < 0.01) score += 20;
+
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = c;
+        }
+      }
+
+      if (!bestMatch || bestScore < 20) return it;
+      const matchedCp = parseFloat(String(bestMatch.cost_price || 0)) || 0;
       if (matchedCp <= 0) return it;
       updatedCount += 1;
       const q = parseFloat(String(it.quantity || 1)) || 1;
