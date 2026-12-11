@@ -3547,7 +3547,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       ap_others: { cur: 39965.00, prev: 0.00 },
       loans_payable: { cur: 1860000.00, prev: 0.00 },
       accrued_expenses: { cur: 1780.00, prev: 0.00 },
-      due_cetf_apex: { cur: 52001.22, prev: 52001.22 },
+      due_cetf_apex: { cur: 67002.34, prev: 67002.34 },
       clpp_premium: { cur: 581.40, prev: 0.00 },
       insurance_payable: { cur: 2423.35, prev: 0.00 },
       locker_deposit_payable: { cur: 0.00, prev: 0.00 },
