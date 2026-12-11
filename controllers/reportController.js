@@ -3557,10 +3557,10 @@ export const getFinancialStatementReport = async (req, res, next) => {
       common_shares: { cur: 5676500.19, prev: 3247030.24 },
       undivided_surplus: { cur: 1040024.48, prev: 14570.15 },
       donations_grants: { cur: 4303.00, prev: 0.00 },
-      reserve_fund: { cur: 102714.76, prev: 102714.76 },
-      cetf_fund: { cur: 15001.12, prev: 21570.11 },
-      optional_fund: { cur: 13962.52, prev: 38971.52 },
-      community_dev_fund: { cur: 13535.78, prev: 12958.82 }
+      reserve_fund: { cur: 206717.21, prev: 206717.21 },
+      cetf_fund: { cur: 67002.34, prev: 67002.34 },
+      optional_fund: { cur: 86764.23, prev: 86764.23 },
+      community_dev_fund: { cur: 44736.51, prev: 44736.51 }
     };
 
     // Helper: create a monthly cumulative store initialized with baseline
@@ -3712,7 +3712,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
         // They leave the P&L but still move cash, so each one is mirrored on the matching Balance Sheet line.
         const rc = sooCur.reclass || {};
         const rcAt = (key, m) => (rc[key] || [])[m] || 0;
-        const cum = { purchases: 0, cogs: 0, capexOE: 0, capexFF: 0, repay: 0, withdraw: 0, ee: 0, cetf: 0, refund: 0, lockerDep: 0 };
+        const cum = { purchases: 0, cogs: 0, capexOE: 0, capexFF: 0, repay: 0, withdraw: 0, ee: 0, cetf: 0, reserve: 0, optional: 0, cdf: 0, refund: 0, lockerDep: 0 };
         // Run through all 12 months (January to December)
         const MONTH_NAMES_FS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
         for (let m = 0; m < 12; m++) {
@@ -3742,11 +3742,14 @@ export const getFinancialStatementReport = async (req, res, next) => {
           cum.withdraw += rcAt('withdrawals', m);
           cum.ee += rcAt('ee_remittances', m);
           cum.cetf += rcAt('cetf_remittance', m);
+          cum.reserve += rcAt('reserve_fund_deduction', m);
+          cum.optional += rcAt('optional_fund_deduction', m);
+          cum.cdf += rcAt('community_dev_fund_deduction', m);
           cum.refund += rcAt('deposit_refunds', m);
           cum.lockerDep += rcAt('locker_deposits', m);
 
           // Net cash effect = P&L result + COGS (non-cash, inventory release) + locker deposits (liability) - every non-expense cash outflow
-          const cashAdj = cum.cogs + cum.lockerDep - cum.purchases - cum.capexOE - cum.capexFF - cum.repay - cum.withdraw - cum.ee - cum.cetf - cum.refund;
+          const cashAdj = cum.cogs + cum.lockerDep - cum.purchases - cum.capexOE - cum.capexFF - cum.repay - cum.withdraw - cum.ee - cum.cetf - cum.reserve - cum.optional - cum.cdf - cum.refund;
           const cashNet = cumNetCur + cashAdj;
 
           stores.inv_net_movement.current[m] += cum.purchases - cum.cogs;
@@ -3755,7 +3758,10 @@ export const getFinancialStatementReport = async (req, res, next) => {
           stores.loans_payable.current[m] -= cum.repay;
           stores.common_shares.current[m] -= cum.withdraw;
           stores.ap_others.current[m] -= cum.ee;
+          stores.reserve_fund.current[m] -= cum.reserve;
           stores.cetf_fund.current[m] -= cum.cetf;
+          stores.optional_fund.current[m] -= cum.optional;
+          stores.community_dev_fund.current[m] -= cum.cdf;
           stores.locker_deposit_payable.current[m] += (cum.lockerDep - cum.refund);
 
           if (m < 10) {
@@ -3802,6 +3808,12 @@ export const getFinancialStatementReport = async (req, res, next) => {
           }
           if (Array.isArray(invCogsTxsByKey[invKey])) {
             stores[invKey].transactions.push(...invCogsTxsByKey[invKey]);
+          }
+        });
+        const statutoryTxsByKey = rc.statutory_transactions || {};
+        ['reserve_fund', 'cetf_fund', 'optional_fund', 'community_dev_fund'].forEach((fundKey) => {
+          if (Array.isArray(statutoryTxsByKey[fundKey])) {
+            stores[fundKey].transactions.push(...statutoryTxsByKey[fundKey]);
           }
         });
       }
@@ -5114,6 +5126,15 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       withdrawals: zeros(),
       ee_remittances: zeros(),
       cetf_remittance: zeros(),
+      reserve_fund_deduction: zeros(),
+      optional_fund_deduction: zeros(),
+      community_dev_fund_deduction: zeros(),
+      statutory_transactions: {
+        reserve_fund: [],
+        cetf_fund: [],
+        optional_fund: [],
+        community_dev_fund: []
+      },
       deposit_refunds: zeros(),
       locker_deposits: lockerDeposits.current,
       locker_deposit_transactions: lockerDeposits.transactions,
@@ -5134,7 +5155,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       if (/fixture|furniture/i.test(acc)) return 'capex_furniture';
       if (/\bEE\s*share\b|payable\s*premium|insurance\s*payable|payment\s*to\s*climbs|climbs.*remittance/i.test(acc)) return 'ee_remittances';
       if (/withdrawal/i.test(acc)) return 'withdrawals';
-      if (/cetf/i.test(acc)) return 'cetf_remittance';
+      if (/reserve\s*fund|general\s*reserve/i.test(acc)) return 'reserve_fund_deduction';
+      if (/cetf|education\s*(?:&|and)?\s*training\s*fund|\betf\b/i.test(acc)) return 'cetf_remittance';
+      if (/optional\s*fund/i.test(acc)) return 'optional_fund_deduction';
+      if (/community\s*dev(?:elopment)?\s*fund|\bcdf\b/i.test(acc)) return 'community_dev_fund_deduction';
       if (/refund/i.test(acc)) return 'deposit_refunds';
       if (/^rf\s*-?\s*\d+$/i.test(acc) || /^petty\s*cash$/i.test(acc) || /loans?\s*receivable|disbursed\s*item|loan\s*release|loan\s*disburse|^regular\s*loan|^special\s*loan|^emergency\s*loan|^cash\s*express|^calamity\s*loan|^utility\s*loan|^short\s*term\s*loan|dividend/i.test(acc)) return 'transfer';
       return null;
@@ -5175,13 +5199,6 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         // Liabilities / fund transfers are not expenses of the period
         if (/payable|replenish|fund\s*transfer|advances\s*to/i.test(acc)) return;
 
-        // Balance-sheet movements are not expenses
-        const nonExpense = classifyNonExpense(acc, rec.particulars);
-        if (nonExpense) {
-          if (nonExpense !== 'transfer' && which === 'current') reclass[nonExpense][mIdx] += amt;
-          return;
-        }
-
         const tx = which === 'current' ? {
           date: String(rec.date).slice(0, 10),
           month: mIdx + 1,
@@ -5194,6 +5211,25 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           source: (rec.voucher_no && !String(rec.voucher_no).startsWith('LF')) ? 'check_voucher' : (rec.lf_no ? 'revolving_fund' : 'disbursement'),
           amount: amt
         } : null;
+
+        // Balance-sheet movements are not expenses
+        const nonExpense = classifyNonExpense(acc, rec.particulars);
+        if (nonExpense) {
+          if (nonExpense !== 'transfer' && which === 'current') {
+            reclass[nonExpense][mIdx] += amt;
+            const statutoryStoreMap = {
+              reserve_fund_deduction: 'reserve_fund',
+              cetf_remittance: 'cetf_fund',
+              optional_fund_deduction: 'optional_fund',
+              community_dev_fund_deduction: 'community_dev_fund'
+            };
+            const fundKey = statutoryStoreMap[nonExpense];
+            if (fundKey && tx) {
+              reclass.statutory_transactions[fundKey].push({ ...tx, amount: -amt });
+            }
+          }
+          return;
+        }
 
         // Made-to-order uniforms (Type A & B, Gala, BSNAME) stay in Cost of Sales & Services since their revenue is in Services
         const svcCostAcc = getMadeToOrderServiceCostAccount(acc, rec.particulars, cat, mIdx);
