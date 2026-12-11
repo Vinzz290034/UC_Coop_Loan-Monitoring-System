@@ -61,10 +61,10 @@ export const OPENING_BASELINE = {
   common_shares: { label: 'Common Shares - Subscribed & Paid-Up', type: 'Equity', normal: 'credit', cur: 5676500.19, prev: 3247030.24 },
   undivided_surplus: { label: 'Undivided Net Surplus', type: 'Equity', normal: 'credit', cur: 1040024.48, prev: 14570.15 },
   donations_grants: { label: 'Donations & Grants', type: 'Equity', normal: 'credit', cur: 4303.00, prev: 0.00 },
-  reserve_fund: { label: 'Reserve Fund', type: 'Equity', normal: 'credit', cur: 102714.76, prev: 102714.76 },
-  cetf_fund: { label: 'Education & Training Fund (CETF)', type: 'Equity', normal: 'credit', cur: 15001.12, prev: 21570.11 },
-  optional_fund: { label: 'Optional Fund', type: 'Equity', normal: 'credit', cur: 13962.52, prev: 38971.52 },
-  community_dev_fund: { label: 'Community Development Fund', type: 'Equity', normal: 'credit', cur: 13535.78, prev: 12958.82 },
+  reserve_fund: { label: 'Reserve Fund', type: 'Equity', normal: 'credit', cur: 206717.21, prev: 206717.21 },
+  cetf_fund: { label: 'Education & Training Fund (CETF)', type: 'Equity', normal: 'credit', cur: 67002.34, prev: 67002.34 },
+  optional_fund: { label: 'Optional Fund', type: 'Equity', normal: 'credit', cur: 86764.23, prev: 86764.23 },
+  community_dev_fund: { label: 'Community Development Fund', type: 'Equity', normal: 'credit', cur: 44736.51, prev: 44736.51 },
 };
 
 export async function ensureManualJournalTables() {
