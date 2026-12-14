@@ -5106,15 +5106,24 @@ function LoansPageContent() {
                               />
                             </div>
 
-                            <label className="flex items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none">
+                            <label className="group flex items-start gap-3 p-2.5 -mx-2.5 rounded-2xl hover:bg-neutral-100/70 dark:hover:bg-neutral-800/40 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none transition-colors duration-200">
                               <input
                                 type="checkbox"
                                 checked={disburseDateRecalc}
                                 onChange={(e) => setDisburseDateRecalc(e.target.checked)}
-                                className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary/30"
+                                className="sr-only"
                               />
+                              <span
+                                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${
+                                  disburseDateRecalc
+                                    ? 'bg-primary dark:bg-secondary border-primary dark:border-secondary text-white dark:text-neutral-950 shadow-xs scale-100'
+                                    : 'bg-white dark:bg-surface-container-high border-outline-variant group-hover:border-primary/60 dark:group-hover:border-secondary/60'
+                                }`}
+                              >
+                                <Check className={`w-3 h-3 stroke-[3] transition-all duration-200 ${disburseDateRecalc ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+                              </span>
                               <span>
-                                <strong className="font-semibold">Recalculate Due Dates & Maturity Date</strong>
+                                <strong className="font-semibold text-on-surface dark:text-white">Recalculate Due Dates & Maturity Date</strong>
                                 <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
                                   Updates installment due dates if no payments have been recorded yet.
                                 </span>
@@ -5122,15 +5131,24 @@ function LoansPageContent() {
                             </label>
 
                             {(disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval') && disburseDateInputVal && (
-                              <label className="flex items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none">
+                              <label className="group flex items-start gap-3 p-2.5 -mx-2.5 rounded-2xl hover:bg-neutral-100/70 dark:hover:bg-neutral-800/40 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none transition-colors duration-200 animate-in fade-in slide-in-from-top-1 duration-200">
                                 <input
                                   type="checkbox"
                                   checked={disburseDateActivate}
                                   onChange={(e) => setDisburseDateActivate(e.target.checked)}
-                                  className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary/30"
+                                  className="sr-only"
                                 />
+                                <span
+                                  className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${
+                                    disburseDateActivate
+                                      ? 'bg-primary dark:bg-secondary border-primary dark:border-secondary text-white dark:text-neutral-950 shadow-xs scale-100'
+                                      : 'bg-white dark:bg-surface-container-high border-outline-variant group-hover:border-primary/60 dark:group-hover:border-secondary/60'
+                                  }`}
+                                >
+                                  <Check className={`w-3 h-3 stroke-[3] transition-all duration-200 ${disburseDateActivate ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+                                </span>
                                 <span>
-                                  <strong className="font-semibold">Mark Loan as Active (Disbursed)</strong>
+                                  <strong className="font-semibold text-on-surface dark:text-white">Mark Loan as Active (Disbursed)</strong>
                                   <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
                                     Changes status from Approved/Pending to Active without creating a Check Voucher.
                                   </span>
