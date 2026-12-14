@@ -2612,6 +2612,15 @@ function LoansPageContent() {
 
   // Filters — pre-populated from URL query if present
   const [statusFilter, setStatusFilter] = useState(statusParam || '');
+  const [yearFilter, setYearFilter] = useState<string>('');
+  const getLoanYear = (loan: Loan): string => {
+    const raw = loan.disbursed_at || loan.created_at;
+    if (!raw) return '';
+    const m = String(raw).match(/^(\d{4})/);
+    if (m) return m[1];
+    const d = new Date(raw);
+    return isNaN(d.getTime()) ? '' : String(d.getFullYear());
+  };
 
   useEffect(() => {
     if (statusParam !== null && statusParam !== undefined) {
@@ -3851,6 +3860,56 @@ function LoansPageContent() {
               </div>
             </div>
 
+            {/* Year Separation Pills (2026, 2025, 2024, 2023, etc.) */}
+            {(() => {
+              const activeContracts = loans.filter((l) => l.status !== 'rejected');
+              const counts: Record<string, number> = {};
+              activeContracts.forEach((l) => {
+                const y = getLoanYear(l);
+                if (y) counts[y] = (counts[y] || 0) + 1;
+              });
+              const years = Array.from(new Set(['2026', '2025', '2024', '2023', ...Object.keys(counts)]))
+                .sort((a, b) => Number(b) - Number(a));
+              return (
+                <div className="flex flex-wrap items-center gap-2 px-1">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mr-1">
+                    Loan Year:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setYearFilter('');
+                      setLoansPage(1);
+                    }}
+                    className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                      yearFilter === ''
+                        ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 shadow-sm'
+                        : 'bg-white dark:bg-surface-container-low text-neutral-600 dark:text-neutral-300 border border-outline-variant/60 hover:border-primary/50 dark:hover:border-secondary/50'
+                    }`}
+                  >
+                    All Years ({activeContracts.length})
+                  </button>
+                  {years.map((yr) => (
+                    <button
+                      key={yr}
+                      type="button"
+                      onClick={() => {
+                        setYearFilter(yr);
+                        setLoansPage(1);
+                      }}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                        yearFilter === yr
+                          ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 shadow-sm'
+                          : 'bg-white dark:bg-surface-container-low text-neutral-600 dark:text-neutral-300 border border-outline-variant/60 hover:border-primary/50 dark:hover:border-secondary/50'
+                      }`}
+                    >
+                      {yr} ({counts[yr] || 0})
+                    </button>
+                  ))}
+                </div>
+              );
+            })()}
+
             {/* Loans List */}
             {loansLoading ? (
               <SkeletonTable rows={5} cols={isAdminOrManager ? 8 : 7} />
@@ -3869,6 +3928,7 @@ function LoansPageContent() {
                   .filter((loan) => {
                     // Exclude rejected loans from table list
                     if (loan.status === 'rejected') return false;
+                    if (yearFilter && getLoanYear(loan) !== yearFilter) return false;
                     const rawQ = loansSearch.toLowerCase().trim();
                     if (rawQ) {
                       const cleanQ = rawQ.replace(/^(?:cv|laf)\s*(?:no\.?|#)?\s*/i, '').trim();
