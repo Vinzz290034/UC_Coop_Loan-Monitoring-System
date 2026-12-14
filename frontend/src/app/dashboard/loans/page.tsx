@@ -1699,6 +1699,63 @@ function LoansPageContent() {
       setRemarksSubmitting(false);
     }
   };
+  // Disbursement / Release Date Modal State
+  const [disburseDateModalLoan, setDisburseDateModalLoan] = useState<Loan | null>(null);
+  const [disburseDateInputVal, setDisburseDateInputVal] = useState<string>('');
+  const [disburseDateRecalc, setDisburseDateRecalc] = useState<boolean>(true);
+  const [disburseDateActivate, setDisburseDateActivate] = useState<boolean>(true);
+  const [disburseDateSubmitting, setDisburseDateSubmitting] = useState<boolean>(false);
+
+  const handleOpenDisburseDateModal = (loan: Loan, e?: React.MouseEvent) => {
+    if (!isAdminOrManager) return;
+    if (e) e.stopPropagation();
+    const raw = loan.disbursed_at || '';
+    const datePart = raw ? String(raw).slice(0, 10) : '';
+    setDisburseDateModalLoan(loan);
+    setDisburseDateInputVal(/^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : '');
+    setDisburseDateRecalc(true);
+    setDisburseDateActivate(loan.status === 'approved' || loan.status === 'pending_approval');
+  };
+
+  const handleSaveDisburseDate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!disburseDateModalLoan) return;
+    try {
+      setDisburseDateSubmitting(true);
+      const nextDisbursedAt = disburseDateInputVal ? disburseDateInputVal : null;
+      const payload: any = {
+        disbursed_at: nextDisbursedAt,
+        recalculate_schedules: disburseDateRecalc,
+      };
+      if (disburseDateRecalc) {
+        payload.maturity_date = null;
+      }
+      if (
+        disburseDateActivate &&
+        nextDisbursedAt &&
+        (disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval')
+      ) {
+        payload.status = 'disbursed';
+      }
+      await api.put(`/loans/${disburseDateModalLoan.id}`, payload);
+      await fetchLoans();
+      if (expandedLoanId && String(expandedLoanId) === String(disburseDateModalLoan.id)) {
+        try {
+          const response = await api.get(`/loans/${disburseDateModalLoan.id}`);
+          setLoanDetails(response.data.data);
+        } catch (err) {
+          console.warn('Failed to refresh expanded loan details:', err);
+        }
+      }
+      setDisburseDateModalLoan(null);
+      showDialog('Release Date Updated', 'Disbursement date has been updated successfully.', 'success');
+    } catch (err: any) {
+      console.error('Failed to save disbursement date:', err);
+      showDialog('Update Failed', err.response?.data?.error?.message || 'Failed to update disbursement date.', 'error');
+    } finally {
+      setDisburseDateSubmitting(false);
+    }
+  };
   const [applyServiceFee, setApplyServiceFee] = useState<string>('100');
   const [applyInsurance, setApplyInsurance] = useState<string>('11');
   const [applyFixedDeposit, setApplyFixedDeposit] = useState<string>('0');
@@ -4295,7 +4352,19 @@ function LoansPageContent() {
 
                                       {/* 10. RELEASE DATE */}
                                       <td className="px-1.5 py-2 text-center text-neutral-600 dark:text-neutral-300 whitespace-nowrap font-medium text-[10px]">
-                                        {releaseDateFormatted}
+                                        <div className="inline-flex items-center justify-center gap-1">
+                                          <span>{releaseDateFormatted}</span>
+                                          {isAdminOrManager && !isTableEditLocked && (
+                                            <button
+                                              type="button"
+                                              onClick={(e) => handleOpenDisburseDateModal(loan, e)}
+                                              className="p-0.5 text-neutral-400 hover:text-primary dark:hover:text-secondary rounded transition-colors cursor-pointer shrink-0"
+                                              title="Edit Release / Disbursement Date"
+                                            >
+                                              <Pencil className="w-2.5 h-2.5" />
+                                            </button>
+                                          )}
+                                        </div>
                                       </td>
 
                                       {/* 11. TERM */}
@@ -4405,11 +4474,23 @@ function LoansPageContent() {
                                                   </div>
                                                   <div>
                                                     <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase">Disbursement Date</span>
-                                                    <p className="font-semibold text-on-surface dark:text-white mt-0.5">
-                                                      {loanDetails.disbursement_date
-                                                        ? new Date(loanDetails.disbursement_date).toLocaleDateString()
-                                                        : <span className="italic text-neutral-600 dark:text-neutral-400/50">Un-disbursed</span>}
-                                                    </p>
+                                                    <div className="flex items-center gap-1.5 mt-0.5">
+                                                      <p className="font-semibold text-on-surface dark:text-white">
+                                                        {loanDetails.disbursement_date
+                                                          ? new Date(loanDetails.disbursement_date).toLocaleDateString()
+                                                          : <span className="italic text-neutral-600 dark:text-neutral-400/50">Un-disbursed</span>}
+                                                      </p>
+                                                      {isAdminOrManager && !isTableEditLocked && (
+                                                        <button
+                                                          type="button"
+                                                          onClick={(e) => handleOpenDisburseDateModal(loan, e)}
+                                                          className="p-1 text-neutral-400 hover:text-primary dark:hover:text-secondary rounded transition-colors cursor-pointer"
+                                                          title="Edit Disbursement Date"
+                                                        >
+                                                          <Pencil className="w-3 h-3" />
+                                                        </button>
+                                                      )}
+                                                    </div>
                                                   </div>
                                                   <div>
                                                     <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase">
@@ -4968,6 +5049,110 @@ function LoansPageContent() {
                               >
                                 <Save className="w-3.5 h-3.5" />
                                 <span>{remarksSubmitting ? 'Saving...' : 'Save Remarks'}</span>
+                              </button>
+                            </div>
+                          </form>
+                        </div>
+                      </div>,
+                      document.body
+                    )}
+
+                    {/* DISBURSEMENT / RELEASE DATE EDIT MODAL */}
+                    {disburseDateModalLoan && typeof document !== 'undefined' && createPortal(
+                      <div
+                        className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 backdrop-blur-sm p-4 animate-modal-backdrop"
+                        onClick={() => setDisburseDateModalLoan(null)}
+                      >
+                        <div
+                          className="bg-white dark:bg-surface-container-low border border-outline-variant/70 rounded-3xl w-full max-w-md shadow-2xl p-6 relative animate-modal-pop space-y-4"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="flex justify-between items-center pb-4 border-b border-outline-variant/30">
+                            <h3 className="font-headline font-bold text-lg text-on-surface dark:text-white flex items-center gap-2">
+                              <Calendar className="w-5 h-5 text-primary dark:text-secondary" />
+                              <span>Edit Release / Disbursement Date</span>
+                            </h3>
+                            <button
+                              type="button"
+                              onClick={() => setDisburseDateModalLoan(null)}
+                              className="w-8 h-8 rounded-full flex items-center justify-center hover:bg-neutral/10 dark:hover:bg-neutral/20 text-neutral-500 hover:text-on-surface dark:text-neutral-400 dark:hover:text-white transition-all cursor-pointer"
+                              title="Close (Esc)"
+                            >
+                              <X className="w-4 h-4" />
+                            </button>
+                          </div>
+
+                          <div className="p-3 bg-neutral-50 dark:bg-neutral-800/40 rounded-2xl border border-outline-variant/40 space-y-1 text-xs">
+                            <div className="text-neutral-500 font-semibold">Borrower:</div>
+                            <div className="font-bold text-on-surface dark:text-white text-sm">
+                              {formatBorrowerName(disburseDateModalLoan)}
+                            </div>
+                            <div className="text-[11px] text-neutral-400 font-mono">
+                              {disburseDateModalLoan.product_name || 'Loan'} • {disburseDateModalLoan.laf_no ? `LAF #${disburseDateModalLoan.laf_no}` : `Contract #${String(disburseDateModalLoan.id).slice(0, 8)}`}
+                            </div>
+                          </div>
+
+                          <form onSubmit={handleSaveDisburseDate} className="space-y-4">
+                            <div className="space-y-1.5">
+                              <label className="text-xs font-bold text-on-surface dark:text-white">
+                                Release / Disbursement Date
+                              </label>
+                              <input
+                                type="date"
+                                value={disburseDateInputVal}
+                                onChange={(e) => setDisburseDateInputVal(e.target.value)}
+                                className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant bg-white dark:bg-surface-container-high/40 text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/20"
+                                autoFocus
+                              />
+                            </div>
+
+                            <label className="flex items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none">
+                              <input
+                                type="checkbox"
+                                checked={disburseDateRecalc}
+                                onChange={(e) => setDisburseDateRecalc(e.target.checked)}
+                                className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary/30"
+                              />
+                              <span>
+                                <strong className="font-semibold">Recalculate Due Dates & Maturity Date</strong>
+                                <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
+                                  Updates installment due dates if no payments have been recorded yet.
+                                </span>
+                              </span>
+                            </label>
+
+                            {(disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval') && disburseDateInputVal && (
+                              <label className="flex items-start gap-2.5 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={disburseDateActivate}
+                                  onChange={(e) => setDisburseDateActivate(e.target.checked)}
+                                  className="mt-0.5 rounded border-outline-variant text-primary focus:ring-primary/30"
+                                />
+                                <span>
+                                  <strong className="font-semibold">Mark Loan as Active (Disbursed)</strong>
+                                  <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
+                                    Changes status from Approved/Pending to Active without creating a Check Voucher.
+                                  </span>
+                                </span>
+                              </label>
+                            )}
+
+                            <div className="flex gap-3 pt-2">
+                              <button
+                                type="button"
+                                onClick={() => setDisburseDateModalLoan(null)}
+                                className="flex-1 py-2.5 bg-neutral/10 hover:bg-neutral/15 dark:bg-neutral/20 dark:hover:bg-neutral/25 text-neutral-700 dark:text-neutral-300 rounded-xl font-bold transition-colors cursor-pointer text-xs"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="submit"
+                                disabled={disburseDateSubmitting}
+                                className="flex-1 py-2.5 bg-primary dark:bg-secondary text-white dark:text-neutral-950 rounded-xl font-bold hover:opacity-90 transition-opacity cursor-pointer text-xs shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                <span>{disburseDateSubmitting ? 'Saving...' : 'Save Date'}</span>
                               </button>
                             </div>
                           </form>
