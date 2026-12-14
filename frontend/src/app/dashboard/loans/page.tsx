@@ -1704,6 +1704,7 @@ function LoansPageContent() {
   const [disburseDateInputVal, setDisburseDateInputVal] = useState<string>('');
   const [disburseDateRecalc, setDisburseDateRecalc] = useState<boolean>(true);
   const [disburseDateActivate, setDisburseDateActivate] = useState<boolean>(true);
+  const [disburseDateMarkPaid, setDisburseDateMarkPaid] = useState<boolean>(false);
   const [disburseDateSubmitting, setDisburseDateSubmitting] = useState<boolean>(false);
 
   const handleOpenDisburseDateModal = (loan: Loan, e?: React.MouseEvent) => {
@@ -1715,6 +1716,7 @@ function LoansPageContent() {
     setDisburseDateInputVal(/^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : '');
     setDisburseDateRecalc(true);
     setDisburseDateActivate(loan.status === 'approved' || loan.status === 'pending_approval');
+    setDisburseDateMarkPaid(loan.status === 'fully_paid');
   };
 
   const handleSaveDisburseDate = async (e: React.FormEvent) => {
@@ -1730,7 +1732,10 @@ function LoansPageContent() {
       if (disburseDateRecalc) {
         payload.maturity_date = null;
       }
-      if (
+      if (disburseDateMarkPaid) {
+        payload.mark_fully_paid = true;
+        payload.status = 'fully_paid';
+      } else if (
         disburseDateActivate &&
         nextDisbursedAt &&
         (disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval')
@@ -5130,7 +5135,7 @@ function LoansPageContent() {
                               </span>
                             </label>
 
-                            {(disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval') && disburseDateInputVal && (
+                            {(disburseDateModalLoan.status === 'approved' || disburseDateModalLoan.status === 'pending_approval') && disburseDateInputVal && !disburseDateMarkPaid && (
                               <label className="group flex items-start gap-3 p-2.5 -mx-2.5 rounded-2xl hover:bg-neutral-100/70 dark:hover:bg-neutral-800/40 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none transition-colors duration-200 animate-in fade-in slide-in-from-top-1 duration-200">
                                 <input
                                   type="checkbox"
@@ -5155,6 +5160,30 @@ function LoansPageContent() {
                                 </span>
                               </label>
                             )}
+
+                            <label className="group flex items-start gap-3 p-2.5 -mx-2.5 rounded-2xl hover:bg-neutral-100/70 dark:hover:bg-neutral-800/40 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none transition-colors duration-200">
+                              <input
+                                type="checkbox"
+                                checked={disburseDateMarkPaid}
+                                onChange={(e) => setDisburseDateMarkPaid(e.target.checked)}
+                                className="sr-only"
+                              />
+                              <span
+                                className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${
+                                  disburseDateMarkPaid
+                                    ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs scale-100'
+                                    : 'bg-white dark:bg-surface-container-high border-outline-variant group-hover:border-emerald-500/60'
+                                }`}
+                              >
+                                <Check className={`w-3 h-3 stroke-[3] transition-all duration-200 ${disburseDateMarkPaid ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+                              </span>
+                              <span>
+                                <strong className="font-semibold text-on-surface dark:text-white">Mark as Fully Paid</strong>
+                                <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
+                                  Marks all installments as paid and sets remaining balance to ₱0.00 (for settled prior-year loans).
+                                </span>
+                              </span>
+                            </label>
 
                             <div className="flex gap-3 pt-2">
                               <button
