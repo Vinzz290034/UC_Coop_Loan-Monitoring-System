@@ -88,8 +88,8 @@ router.route('/')
 
 router.route('/:id')
   .get(getLoanById)
-  .put(restrictTo('admin', 'staff'), updateLoanDetails)
-  .delete(restrictTo('admin'), deleteLoan);
+  .put(restrictTo('admin', 'staff', 'manager'), updateLoanDetails)
+  .delete(restrictTo('admin', 'staff', 'manager'), deleteLoan);
 
 // ==========================================
 // 7. LOAN ACTIONS (DISBURSE & REJECT)

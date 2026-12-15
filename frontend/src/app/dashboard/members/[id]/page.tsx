@@ -216,8 +216,34 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
   const [activeTab, setActiveTab] = useState<'loans' | 'share_capital' | 'logs'>('loans');
   const [loanFilter, setLoanFilter] = useState<'all' | 'active' | 'fully_paid'>('all');
   const [loans, setLoans] = useState<any[]>([]);
+  const [loanProducts, setLoanProducts] = useState<any[]>([]);
   const [shareCapital, setShareCapital] = useState<any>(null);
   const [selectedLoanIdForLedger, setSelectedLoanIdForLedger] = useState<string | null>(null);
+
+  const canManageLoans =
+    user?.role === 'admin' || user?.role === 'staff' || (user?.role as string) === 'manager';
+
+  // Add / Edit / Delete Member Loan Modal state
+  const [isLoanModalOpen, setIsLoanModalOpen] = useState(false);
+  const [editingMemberLoan, setEditingMemberLoan] = useState<any | null>(null);
+  const [deletingMemberLoan, setDeletingMemberLoan] = useState<any | null>(null);
+  const [loanProductId, setLoanProductId] = useState('');
+  const [loanLafNo, setLoanLafNo] = useState('');
+  const [loanPrincipal, setLoanPrincipal] = useState('');
+  const [loanTerms, setLoanTerms] = useState('');
+  const [loanInterestRate, setLoanInterestRate] = useState('2');
+  const [loanAmortType, setLoanAmortType] = useState('diminishing_balance');
+  const [loanPaymentMode, setLoanPaymentMode] = useState('Hand-in');
+  const [loanPurpose, setLoanPurpose] = useState('Medical/Emergency');
+  const [loanAccountClass, setLoanAccountClass] = useState('Non DOSRI');
+  const [loanCoMakerName, setLoanCoMakerName] = useState('');
+  const [loanAppliedAt, setLoanAppliedAt] = useState('');
+  const [loanDisbursedAt, setLoanDisbursedAt] = useState('');
+  const [loanStatus, setLoanStatus] = useState('disbursed');
+  const [loanRemarks, setLoanRemarks] = useState('');
+  const [loanRecalcSchedules, setLoanRecalcSchedules] = useState(true);
+  const [loanSubmitting, setLoanSubmitting] = useState(false);
+  const [loanModalError, setLoanModalError] = useState<string | null>(null);
 
   // Add / Edit / Delete Share Capital Entry Modal state
   const [isAddScModalOpen, setIsAddScModalOpen] = useState(false);
@@ -272,11 +298,12 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
       }
 
       // Parallel fetch for financial portfolios
-      const [balancesRes, loansRes, scRes, savingsRes] = await Promise.allSettled([
+      const [balancesRes, loansRes, scRes, savingsRes, productsRes] = await Promise.allSettled([
         api.get(`/members/${memberId}/dashboard-summary`),
         api.get(`/loans?member_id=${memberId}`),
         api.get(`/accounts/share-capital/${memberId}`),
-        api.get(`/accounts/savings/${memberId}`)
+        api.get(`/accounts/savings/${memberId}`),
+        api.get('/loans/products')
       ]);
 
       if (balancesRes.status === 'fulfilled') {
@@ -291,6 +318,9 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
       if (savingsRes.status === 'fulfilled') {
         setSavingsAccount(savingsRes.value.data?.data || null);
       }
+      if (productsRes.status === 'fulfilled') {
+        setLoanProducts(productsRes.value.data?.data || []);
+      }
     } catch (err: any) {
       console.error('Error fetching member profile:', err);
       setError(err.response?.data?.message || 'Failed to retrieve member profile.');
@@ -302,6 +332,152 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
   useEffect(() => {
     fetchProfileAndBalances();
   }, [memberId]);
+
+  const openAddMemberLoanModal = () => {
+    setEditingMemberLoan(null);
+    const defaultProd = loanProducts[0];
+    setLoanProductId(defaultProd ? String(defaultProd.id) : '');
+    setLoanLafNo('');
+    setLoanPrincipal('');
+    setLoanTerms(defaultProd?.term_months ? String(defaultProd.term_months) : '12');
+    const prodRate = defaultProd?.interest_rate != null ? parseFloat(defaultProd.interest_rate) : 0.02;
+    setLoanInterestRate(String(prodRate <= 1 ? +(prodRate * 100).toFixed(4) : prodRate));
+    setLoanAmortType(defaultProd?.amortization_type || 'diminishing_balance');
+    setLoanPaymentMode('Hand-in');
+    setLoanPurpose('Medical/Emergency');
+    setLoanAccountClass('Non DOSRI');
+    setLoanCoMakerName('');
+    setLoanAppliedAt(new Date().toISOString().split('T')[0]);
+    setLoanDisbursedAt('');
+    setLoanStatus('disbursed');
+    setLoanRemarks('');
+    setLoanRecalcSchedules(true);
+    setLoanModalError(null);
+    setIsLoanModalOpen(true);
+  };
+
+  const openEditMemberLoanModal = (loan: any) => {
+    setEditingMemberLoan(loan);
+    setLoanProductId(String(loan.loan_product_id || ''));
+    setLoanLafNo(loan.laf_no || '');
+    setLoanPrincipal(loan.principal_amount != null ? String(loan.principal_amount) : '');
+    setLoanTerms(loan.term_months != null ? String(loan.term_months) : '12');
+    const rawRate = loan.interest_rate != null ? parseFloat(loan.interest_rate) : 0.02;
+    setLoanInterestRate(String(rawRate <= 1 ? +(rawRate * 100).toFixed(4) : rawRate));
+    setLoanAmortType(loan.amortization_type || 'diminishing_balance');
+    setLoanPaymentMode(loan.payment_mode || 'Hand-in');
+    setLoanPurpose(loan.purpose || 'Medical/Emergency');
+    setLoanAccountClass(loan.account_classification || 'Non DOSRI');
+    setLoanCoMakerName(loan.co_maker_name || '');
+    const rawApp = loan.created_at || '';
+    const appDatePart = rawApp ? String(rawApp).slice(0, 10) : '';
+    setLoanAppliedAt(/^\d{4}-\d{2}-\d{2}$/.test(appDatePart) ? appDatePart : '');
+    const rawDisb = loan.disbursed_at || '';
+    const datePart = rawDisb ? String(rawDisb).slice(0, 10) : '';
+    setLoanDisbursedAt(/^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : '');
+    setLoanStatus(loan.status || 'disbursed');
+    setLoanRemarks(loan.remarks || '');
+    setLoanRecalcSchedules(true);
+    setLoanModalError(null);
+    setIsLoanModalOpen(true);
+  };
+
+  const handleSaveMemberLoan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericPrincipal = parseFloat(loanPrincipal);
+    const numericTerms = parseInt(loanTerms, 10);
+    const numericRatePct = parseFloat(loanInterestRate);
+    const decimalRate = !isNaN(numericRatePct) && numericRatePct >= 0 ? numericRatePct / 100 : undefined;
+    if (!numericPrincipal || numericPrincipal <= 0) {
+      setLoanModalError('Please enter a valid principal amount greater than zero.');
+      return;
+    }
+    if (!numericTerms || numericTerms <= 0) {
+      setLoanModalError('Please enter a valid term in months.');
+      return;
+    }
+    if (!editingMemberLoan && !loanProductId) {
+      setLoanModalError('Please select a loan product.');
+      return;
+    }
+    setLoanModalError(null);
+    setLoanSubmitting(true);
+    try {
+      if (editingMemberLoan) {
+        const payload: any = {
+          laf_no: loanLafNo.trim() || null,
+          principal_amount: numericPrincipal,
+          term_months: numericTerms,
+          interest_rate: decimalRate,
+          amortization_type: loanAmortType,
+          payment_mode: loanPaymentMode,
+          purpose: loanPurpose,
+          account_classification: loanAccountClass,
+          co_maker_name: loanCoMakerName.trim() || null,
+          application_date: loanAppliedAt || undefined,
+          disbursed_at: loanDisbursedAt || null,
+          status: loanStatus,
+          mark_fully_paid: loanStatus === 'fully_paid',
+          remarks: loanRemarks.trim() || null,
+          recalculate_schedules: loanRecalcSchedules,
+        };
+        if (loanRecalcSchedules) {
+          payload.maturity_date = null;
+        }
+        await api.put(`/loans/${editingMemberLoan.id}`, payload);
+      } else {
+        const createRes = await api.post('/loans', {
+          member_id: memberId,
+          loan_product_id: loanProductId,
+          principal_amount: numericPrincipal,
+          term_months: numericTerms,
+          interest_rate: decimalRate,
+          payment_mode: loanPaymentMode,
+          purpose: loanPurpose,
+          account_classification: loanAccountClass,
+          co_maker_name: loanCoMakerName.trim() || undefined,
+          application_date: loanAppliedAt || undefined,
+          laf_no: loanLafNo.trim() || undefined,
+          remarks: loanRemarks.trim() || undefined,
+        });
+        const createdLoan = createRes.data?.data;
+        if (createdLoan?.id && (loanDisbursedAt || loanStatus !== 'pending_approval' || loanAmortType !== 'diminishing_balance')) {
+          await api.put(`/loans/${createdLoan.id}`, {
+            disbursed_at: loanDisbursedAt || null,
+            amortization_type: loanAmortType,
+            status: loanStatus,
+            mark_fully_paid: loanStatus === 'fully_paid',
+            recalculate_schedules: true,
+            maturity_date: null,
+          });
+        }
+      }
+      setIsLoanModalOpen(false);
+      setEditingMemberLoan(null);
+      await fetchProfileAndBalances();
+    } catch (err: any) {
+      console.error('Error saving member loan:', err);
+      setLoanModalError(err.response?.data?.error?.message || err.response?.data?.message || 'Failed to save loan.');
+    } finally {
+      setLoanSubmitting(false);
+    }
+  };
+
+  const handleDeleteMemberLoanConfirm = async () => {
+    if (!deletingMemberLoan) return;
+    setLoanModalError(null);
+    setLoanSubmitting(true);
+    try {
+      await api.delete(`/loans/${deletingMemberLoan.id}`);
+      setDeletingMemberLoan(null);
+      await fetchProfileAndBalances();
+    } catch (err: any) {
+      console.error('Error deleting member loan:', err);
+      setLoanModalError(err.response?.data?.error?.message || err.response?.data?.message || 'Failed to delete loan.');
+    } finally {
+      setLoanSubmitting(false);
+    }
+  };
 
   const handleAddShareCapitalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -887,13 +1063,25 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                     </button>
                   </div>
 
-                  <span className="text-xs text-neutral-500 dark:text-neutral-400">
-                    Showing {loans.filter(l => {
-                      if (loanFilter === 'active') return ['disbursed', 'active', 'approved', 'defaulted'].includes(l.status);
-                      if (loanFilter === 'fully_paid') return l.status === 'fully_paid';
-                      return true;
-                    }).length} loan contracts
-                  </span>
+                  <div className="flex items-center gap-3">
+                    <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                      Showing {loans.filter(l => {
+                        if (loanFilter === 'active') return ['disbursed', 'active', 'approved', 'defaulted'].includes(l.status);
+                        if (loanFilter === 'fully_paid') return l.status === 'fully_paid';
+                        return true;
+                      }).length} loan contracts
+                    </span>
+                    {canManageLoans && (
+                      <button
+                        type="button"
+                        onClick={openAddMemberLoanModal}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-primary dark:bg-secondary text-white dark:text-neutral-950 text-xs font-bold shadow-xs hover:opacity-90 transition-all active:scale-95 cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Loan</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Loans Table */}
@@ -994,20 +1182,45 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                                   )}
                                 </td>
                                 <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                                  {loan.status === 'pending_approval' ? (
-                                    <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 text-[10px] font-semibold cursor-not-allowed select-none">
-                                      Unavailable
-                                    </span>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => setSelectedLoanIdForLedger(loan.id)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface border border-outline-variant rounded-lg text-[11px] font-bold text-primary dark:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 transition-all active:scale-95 cursor-pointer shadow-2xs"
-                                    >
-                                      <Eye className="w-3 h-3" />
-                                      <span>Ledger</span>
-                                    </button>
-                                  )}
+                                  <div className="inline-flex items-center justify-end gap-1.5">
+                                    {loan.status === 'pending_approval' ? (
+                                      <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-neutral-100 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 text-[10px] font-semibold cursor-not-allowed select-none">
+                                        Unavailable
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => setSelectedLoanIdForLedger(loan.id)}
+                                        className="inline-flex items-center gap-1.5 px-3 py-1 bg-surface border border-outline-variant rounded-lg text-[11px] font-bold text-primary dark:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 transition-all active:scale-95 cursor-pointer shadow-2xs"
+                                      >
+                                        <Eye className="w-3 h-3" />
+                                        <span>Ledger</span>
+                                      </button>
+                                    )}
+                                    {canManageLoans && (
+                                      <>
+                                        <button
+                                          type="button"
+                                          onClick={() => openEditMemberLoanModal(loan)}
+                                          className="p-1.5 rounded-lg border border-outline-variant/60 text-neutral-500 hover:text-primary dark:hover:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 transition-colors cursor-pointer"
+                                          title="Edit Loan"
+                                        >
+                                          <Edit2 className="w-3.5 h-3.5" />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setLoanModalError(null);
+                                            setDeletingMemberLoan(loan);
+                                          }}
+                                          className="p-1.5 rounded-lg border border-outline-variant/60 text-neutral-500 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                                          title="Delete Loan"
+                                        >
+                                          <Trash2 className="w-3.5 h-3.5" />
+                                        </button>
+                                      </>
+                                    )}
+                                  </div>
                                 </td>
                               </tr>
                             );
@@ -1997,6 +2210,375 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                 className="px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
               >
                 {scSubmitting ? 'Deleting...' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Add / Edit Member Loan Modal */}
+      {isLoanModalOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-950/60 backdrop-blur-sm animate-modal-backdrop"
+          onClick={() => !loanSubmitting && setIsLoanModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl max-h-[90vh] flex flex-col overflow-hidden bg-white dark:bg-surface-container-low border border-outline-variant rounded-3xl shadow-2xl animate-modal-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 pt-5 pb-3 border-b border-outline-variant/30 shrink-0">
+              <h3 className="font-headline text-base font-bold text-on-surface dark:text-white flex items-center gap-2">
+                <Banknote className="w-5 h-5 text-primary dark:text-secondary" />
+                <span>{editingMemberLoan ? 'Edit Member Loan' : 'Add Member Loan'}</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => !loanSubmitting && setIsLoanModalOpen(false)}
+                className="p-1.5 rounded-full hover:bg-neutral/10 text-neutral-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveMemberLoan} className="flex-1 overflow-y-auto px-6 py-4 space-y-4 scrollbar-thin">
+              {loanModalError && (
+                <div className="p-3 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-2xl text-xs flex gap-2">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                  <span>{loanModalError}</span>
+                </div>
+              )}
+              {!editingMemberLoan && (
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Loan Product *
+                  </label>
+                  <AnimatedSelect
+                    value={loanProductId}
+                    onChange={(val) => {
+                      setLoanProductId(val);
+                      const prod = loanProducts.find((p) => String(p.id) === val);
+                      if (prod?.term_months) setLoanTerms(String(prod.term_months));
+                      if (prod?.interest_rate != null) {
+                        const r = parseFloat(prod.interest_rate);
+                        setLoanInterestRate(String(r <= 1 ? +(r * 100).toFixed(4) : r));
+                      }
+                      if (prod?.amortization_type) setLoanAmortType(prod.amortization_type);
+                    }}
+                    placeholder="Select loan product..."
+                    options={loanProducts.map((p) => ({
+                      value: String(p.id),
+                      label: `${p.name} (${p.term_months} mos)`,
+                    }))}
+                  />
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    LAF No.
+                  </label>
+                  <input
+                    type="text"
+                    value={loanLafNo}
+                    onChange={(e) => setLoanLafNo(e.target.value)}
+                    placeholder="e.g. 25-565 or 26-483"
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Status *
+                  </label>
+                  <AnimatedSelect
+                    value={loanStatus}
+                    onChange={(val) => setLoanStatus(val)}
+                    options={[
+                      { value: 'disbursed', label: 'Active / Disbursed' },
+                      { value: 'fully_paid', label: 'Fully Paid' },
+                      { value: 'approved', label: 'Approved (Un-disbursed)' },
+                      { value: 'pending_approval', label: 'Pending Approval' },
+                      ...(editingMemberLoan
+                        ? [
+                            { value: 'defaulted', label: 'Defaulted' },
+                            { value: 'cancelled', label: 'Cancelled' },
+                          ]
+                        : []),
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Principal Amount (₱) *
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0.01"
+                    required
+                    value={loanPrincipal}
+                    onChange={(e) => setLoanPrincipal(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-mono font-bold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Term (Months) *
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={loanTerms}
+                    onChange={(e) => setLoanTerms(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-mono font-bold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Interest Rate (% / mo)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={loanInterestRate}
+                    onChange={(e) => setLoanInterestRate(e.target.value)}
+                    placeholder="2"
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-mono font-bold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Application Date
+                  </label>
+                  <input
+                    type="date"
+                    value={loanAppliedAt}
+                    onChange={(e) => setLoanAppliedAt(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Release / Disbursed Date
+                  </label>
+                  <input
+                    type="date"
+                    value={loanDisbursedAt}
+                    onChange={(e) => setLoanDisbursedAt(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Account
+                  </label>
+                  <AnimatedSelect
+                    value={loanAccountClass}
+                    onChange={(val) => setLoanAccountClass(val)}
+                    options={[
+                      { value: 'Non DOSRI', label: 'Non DOSRI' },
+                      { value: 'DOSRI', label: 'DOSRI' },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Payment Mode
+                  </label>
+                  <AnimatedSelect
+                    value={loanPaymentMode}
+                    onChange={(val) => setLoanPaymentMode(val)}
+                    options={[
+                      { value: 'Hand-in', label: 'Hand-in' },
+                      { value: 'SD 2', label: 'SD 2' },
+                      { value: 'SD 15', label: 'SD 15' },
+                      { value: 'SD 30', label: 'SD 30' },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Amortization Type
+                  </label>
+                  <AnimatedSelect
+                    value={loanAmortType}
+                    onChange={(val) => setLoanAmortType(val)}
+                    options={[
+                      { value: 'diminishing_balance', label: 'Diminishing Balance' },
+                      { value: 'add_on_flat', label: 'Add-On / Flat' },
+                    ]}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Purpose
+                  </label>
+                  <AnimatedSelect
+                    value={loanPurpose}
+                    onChange={(val) => setLoanPurpose(val)}
+                    options={[
+                      { value: 'Medical/Emergency', label: 'Medical/Emergency' },
+                      { value: 'Special Events', label: 'Special Events' },
+                      { value: 'Education', label: 'Education' },
+                      { value: 'Home Improvement', label: 'Home Improvement' },
+                      { value: 'Personal/Family', label: 'Personal/Family' },
+                      { value: 'Business/Livelihood', label: 'Business/Livelihood' },
+                      { value: 'Other', label: 'Other' },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                    Co-Maker Name
+                  </label>
+                  <input
+                    type="text"
+                    value={loanCoMakerName}
+                    onChange={(e) => setLoanCoMakerName(e.target.value)}
+                    placeholder="Optional co-maker full name"
+                    className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-label text-xs font-bold text-on-surface dark:text-neutral-300 mb-1">
+                  Remarks
+                </label>
+                <input
+                  type="text"
+                  value={loanRemarks}
+                  onChange={(e) => setLoanRemarks(e.target.value)}
+                  placeholder="Optional notes (e.g. 2025 balance forward)"
+                  className="w-full px-3.5 py-2.5 bg-surface-container-low dark:bg-surface-container-high/40 border border-outline-variant rounded-xl text-xs font-semibold text-on-surface dark:text-white focus:outline-none focus:ring-2 focus:ring-primary/30"
+                />
+              </div>
+
+              {editingMemberLoan && loanStatus !== 'fully_paid' && (
+                <label className="group flex items-start gap-3 p-2.5 -mx-2.5 rounded-2xl hover:bg-neutral-100/70 dark:hover:bg-neutral-800/40 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer select-none transition-colors duration-200">
+                  <input
+                    type="checkbox"
+                    checked={loanRecalcSchedules}
+                    onChange={(e) => setLoanRecalcSchedules(e.target.checked)}
+                    className="sr-only"
+                  />
+                  <span
+                    className={`mt-0.5 w-4.5 h-4.5 rounded-md border flex items-center justify-center shrink-0 transition-all duration-200 group-active:scale-90 ${
+                      loanRecalcSchedules
+                        ? 'bg-primary dark:bg-secondary border-primary dark:border-secondary text-white dark:text-neutral-950 shadow-xs'
+                        : 'bg-white dark:bg-surface-container-high border-outline-variant group-hover:border-primary/60 dark:group-hover:border-secondary/60'
+                    }`}
+                  >
+                    <Check className={`w-3 h-3 stroke-[3] transition-all duration-200 ${loanRecalcSchedules ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+                  </span>
+                  <span>
+                    <strong className="font-semibold text-on-surface dark:text-white">Recalculate Amortization Schedule & Maturity Date</strong>
+                    <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">
+                      Updates due dates and remaining balance if no payments have been recorded yet.
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsLoanModalOpen(false)}
+                  disabled={loanSubmitting}
+                  className="px-5 py-2 rounded-full border border-outline-variant text-xs font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral/5 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loanSubmitting}
+                  className="px-5 py-2 rounded-full bg-primary dark:bg-secondary text-white dark:text-neutral-950 text-xs font-bold shadow-xs hover:opacity-90 cursor-pointer disabled:opacity-60"
+                >
+                  {loanSubmitting ? 'Saving...' : editingMemberLoan ? 'Save Changes' : 'Create Loan'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Member Loan Confirmation Modal */}
+      {deletingMemberLoan && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-neutral-950/60 backdrop-blur-sm animate-modal-backdrop"
+          onClick={() => !loanSubmitting && setDeletingMemberLoan(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-surface-container-low border border-outline-variant rounded-3xl p-6 shadow-2xl animate-modal-pop"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="font-headline text-base font-bold text-rose-600 dark:text-rose-400 flex items-center gap-2">
+                <Trash2 className="w-4 h-4" />
+                <span>Delete Loan Contract</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => !loanSubmitting && setDeletingMemberLoan(null)}
+                className="p-1.5 rounded-full hover:bg-neutral/10 text-neutral-400 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {loanModalError && (
+              <div className="p-3 mb-4 bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 rounded-2xl text-xs flex gap-2">
+                <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <span>{loanModalError}</span>
+              </div>
+            )}
+
+            <p className="text-xs text-neutral-600 dark:text-neutral-300 mb-5">
+              Permanently delete{' '}
+              <strong>
+                {deletingMemberLoan.laf_no ? `LAF #${deletingMemberLoan.laf_no}` : deletingMemberLoan.product_name || 'this loan'}
+              </strong>{' '}
+              ({formatCurrency(deletingMemberLoan.principal_amount)})? Loans with recorded payments cannot be deleted.
+            </p>
+
+            <div className="flex items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setDeletingMemberLoan(null)}
+                disabled={loanSubmitting}
+                className="px-5 py-2 rounded-full border border-outline-variant text-xs font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral/5 cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteMemberLoanConfirm}
+                disabled={loanSubmitting}
+                className="px-5 py-2 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-60"
+              >
+                {loanSubmitting ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>

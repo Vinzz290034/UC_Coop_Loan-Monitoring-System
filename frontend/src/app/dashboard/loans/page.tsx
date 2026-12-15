@@ -8654,6 +8654,20 @@ function LoansPageContent() {
                     <div className="border-b-[1.5px] border-neutral-900"></div>
                   </div>
                 </div>
+                <div className="grid grid-cols-3 gap-6">
+                  <div>
+                    <span className="text-[9px] font-bold text-neutral-600 uppercase tracking-wider block">RECEIVED BY:</span>
+                    <div className="h-6"></div>
+                    <div className="border-b-[1.5px] border-neutral-900"></div>
+                    <span className="text-[8px] text-neutral-500 block mt-1">Signature over Printed Name</span>
+                  </div>
+                  <div>
+                    <span className="text-[9px] font-bold text-neutral-600 uppercase tracking-wider block">DATE:</span>
+                    <div className="h-6"></div>
+                    <div className="border-b-[1.5px] border-neutral-900"></div>
+                  </div>
+                  <div></div>
+                </div>
               </div>
 
               {/* Document Footer */}
@@ -9400,6 +9414,30 @@ function LoansPageContent() {
                     </p>
                     <div style={{ borderBottom: '1.5px solid #111827' }}></div>
                   </div>
+                </div>
+
+                {/* Row 2: Received By, Date */}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '28px' }}>
+                  <div>
+                    <span style={{ fontWeight: 'bold', textTransform: 'uppercase', color: '#4b5563', fontSize: '8.5px', display: 'block', letterSpacing: '0.04em' }}>
+                      RECEIVED BY:
+                    </span>
+                    <div style={{ height: '26px' }}></div>
+                    <div style={{ borderBottom: '1.5px solid #111827' }}></div>
+                    <span style={{ fontSize: '7.5px', color: '#6b7280', display: 'block', marginTop: '3px' }}>
+                      Signature over Printed Name
+                    </span>
+                  </div>
+
+                  <div>
+                    <span style={{ fontWeight: 'bold', textTransform: 'uppercase', color: '#4b5563', fontSize: '8.5px', display: 'block', letterSpacing: '0.04em' }}>
+                      DATE:
+                    </span>
+                    <div style={{ height: '26px' }}></div>
+                    <div style={{ borderBottom: '1.5px solid #111827' }}></div>
+                  </div>
+
+                  <div></div>
                 </div>
               </div>
 
