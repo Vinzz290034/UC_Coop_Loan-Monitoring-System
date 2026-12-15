@@ -3503,7 +3503,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       cib_metrobank: { cur: 632451.36, prev: 50015.68 },
       victo: { cur: 43287.77, prev: 110000.00 },
       climbs_federation: { cur: 105076.43, prev: 100000.00 },
-      other_funds: { cur: 206717.21, prev: 206717.21 },
+      other_funds: { cur: 0.00, prev: 0.00 },
       nafe: { cur: 10000.00, prev: 0.00 },
       rf_stl: { cur: 43900.00, prev: 43900.00 },
       rf_haw: { cur: 56100.00, prev: 56100.00 },
@@ -4154,7 +4154,6 @@ export const getFinancialStatementReport = async (req, res, next) => {
                 line('CIB - METROBANK', 'Cash in Bank - Metrobank Current Account.', stores.cib_metrobank),
                 line('Cash in Coop Federation - VICTO', 'Funds on deposit with VICTO Federation.', stores.victo),
                 line('Cash in Coop Federation - CLIMBS', 'Funds on deposit with CLIMBS Federation.', stores.climbs_federation),
-                line('Cash in Reserve Funds', 'Cash earmarked for cooperative statutory reserve funds (Reserve Fund, CETF, Optional Fund, Community Development Fund).', stores.other_funds),
                 line('Cash in Federation - NAFE', 'Funds on deposit with NAFE Federation.', stores.nafe)
               ]
             },
