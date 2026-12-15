@@ -80,21 +80,8 @@ const COLLECTION_TABS: TabConfig[] = [
 ];
 
 const BANK_OPTIONS: SelectOption[] = [
-  { value: 'BDO Unibank', label: 'BDO Unibank' },
-  { value: 'Bank of the Philippine Islands (BPI)', label: 'Bank of the Philippine Islands (BPI)' },
-  { value: 'Metrobank', label: 'Metrobank' },
-  { value: 'Land Bank of the Philippines (LBP)', label: 'Land Bank of the Philippines (LBP)' },
-  { value: 'Philippine National Bank (PNB)', label: 'Philippine National Bank (PNB)' },
-  { value: 'China Banking Corporation', label: 'China Banking Corporation' },
-  { value: 'Security Bank', label: 'Security Bank' },
-  { value: 'Rizal Commercial Banking Corp (RCBC)', label: 'Rizal Commercial Banking Corp (RCBC)' },
-  { value: 'Union Bank of the Philippines', label: 'Union Bank of the Philippines' },
-  { value: 'Development Bank of the Philippines (DBP)', label: 'Development Bank of the Philippines (DBP)' },
-  { value: 'EastWest Bank', label: 'EastWest Bank' },
-  { value: 'PSBank', label: 'PSBank' },
-  { value: 'Asia United Bank (AUB)', label: 'Asia United Bank (AUB)' },
-  { value: 'Robinsons Bank', label: 'Robinsons Bank' },
-  { value: 'Other Bank', label: 'Other Bank (Specify...)' },
+  { value: 'BDO', label: 'BDO' },
+  { value: 'MBTC', label: 'MBTC' },
 ];
 
 const CASHIER_OPTIONS: SelectOption[] = [
@@ -344,6 +331,7 @@ interface AnimatedSelectProps {
   menuClassName?: string;
   align?: 'left' | 'right';
   disabled?: boolean;
+  openUpward?: boolean;
 }
 
 function AnimatedSelect({
@@ -356,9 +344,22 @@ function AnimatedSelect({
   menuClassName = '',
   align = 'left',
   disabled = false,
+  openUpward = false,
 }: AnimatedSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [autoUpward, setAutoUpward] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen || openUpward) return;
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (rect) {
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setAutoUpward(spaceBelow < 240 && rect.top > spaceBelow);
+    }
+  }, [isOpen, openUpward]);
+
+  const shouldOpenUp = openUpward || autoUpward;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -409,10 +410,12 @@ function AnimatedSelect({
       </button>
 
       <div
-        className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} min-w-full w-max max-w-md mt-1.5 max-h-60 overflow-y-auto rounded-xl bg-white dark:bg-neutral-800 border border-outline-variant/60 shadow-2xl py-1 custom-scrollbar transition-all duration-200 ease-out origin-top ${
+        className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} ${
+          shouldOpenUp ? 'bottom-full mb-1.5 origin-bottom' : 'top-full mt-1.5 origin-top'
+        } min-w-full w-max max-w-md max-h-60 overflow-y-auto rounded-xl bg-white dark:bg-neutral-800 border border-outline-variant/60 shadow-2xl py-1 custom-scrollbar transition-all duration-200 ease-out ${
           isOpen
             ? 'opacity-100 scale-100 translate-y-0 pointer-events-auto'
-            : 'opacity-0 scale-95 -translate-y-1 pointer-events-none'
+            : `opacity-0 scale-95 ${shouldOpenUp ? 'translate-y-1' : '-translate-y-1'} pointer-events-none`
         } ${menuClassName}`}
       >
         {options.map(opt => {
@@ -746,6 +749,7 @@ function CollectionPageContent() {
   // Modals state
   const [mounted, setMounted] = useState(false);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [isBillingRecordMode, setIsBillingRecordMode] = useState(false);
   const [isImportModalOpen, setIsImportModalOpen] = useState(false);
   const [isBulkDeleteModalOpen, setIsBulkDeleteModalOpen] = useState(false);
   const [itemToDelete, setItemToDelete] = useState<CollectionItem | null>(null);
@@ -2896,6 +2900,8 @@ function CollectionPageContent() {
 
   // Open Add Modal with auto-generated receipt number
   const openRecordModal = async () => {
+    const billingMode = activeTab === 'billing';
+    setIsBillingRecordMode(billingMode);
     const targetCategory = (activeTab === 'sales_services' ? 'sales_services' : 'credit') as 'credit' | 'sales_services';
 
     // Instant optimistic calculation from loaded collections
@@ -2914,7 +2920,7 @@ function CollectionPageContent() {
       sales_service_type: 'merchandise',
       date: localTodayStr,
       or_no: initialNo,
-      payor_name: '',
+      payor_name: billingMode ? 'University of Cebu, Inc.' : '',
       member_id: '',
       loans: [
         {
@@ -2973,15 +2979,15 @@ function CollectionPageContent() {
       service_copies: '1',
       service_rate: '',
       amount: '',
-      payment_method: 'Hand in',
+      payment_method: billingMode ? 'Cheque' : 'Hand in',
       reference_no: '',
       bank_name: '',
-      status: 'Cash in vault',
+      status: billingMode ? 'Cash in MBTC' : 'Cash in vault',
       remarks: 'edit',
       collected_by: 'CHINNETTE A. LAMOSTE'
     });
     setIsCustomBank(false);
-    const savedDraft = loadFormDraft<typeof formData>('uc_coop_draft_record_collection');
+    const savedDraft = billingMode ? null : loadFormDraft<typeof formData>('uc_coop_draft_record_collection');
     if (savedDraft?.data) {
       setFormData(savedDraft.data);
       setActionFeedback({ type: 'success', message: 'Restored your unsaved Record Collection draft.' });
@@ -3480,18 +3486,16 @@ function CollectionPageContent() {
           )}
         </div>
 
-        {activeTab !== 'billing' && (
-          <div className="flex items-center gap-2.5 flex-wrap self-end sm:self-auto">
-            <button
-              type="button"
-              onClick={openRecordModal}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-primary dark:bg-secondary text-white dark:text-neutral-950 font-headline font-bold text-xs rounded-xl shadow-xs hover:shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Record Collection</span>
-            </button>
-          </div>
-        )}
+        <div className="flex items-center gap-2.5 flex-wrap self-end sm:self-auto">
+          <button
+            type="button"
+            onClick={openRecordModal}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-primary dark:bg-secondary text-white dark:text-neutral-950 font-headline font-bold text-xs rounded-xl shadow-xs hover:shadow-md hover:brightness-110 active:scale-95 transition-all cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>{activeTab === 'billing' ? 'Record Billing' : 'Record Collection'}</span>
+          </button>
+        </div>
       </div>
 
       {/* Action Feedback Toast */}
@@ -3732,6 +3736,7 @@ function CollectionPageContent() {
           parseDate={parseCollectionDate}
           initialSearch={searchQuery}
           initialYear={selectedYear}
+          onDeleteItem={(item, e) => handleDeleteItem(item, e)}
           formatDetails={item => {
             if (item.tab === 'credit') {
               const parts: string[] = [];
@@ -4743,10 +4748,12 @@ function CollectionPageContent() {
                 </div>
                 <div>
                   <h3 className="text-base font-black text-neutral-900 dark:text-white">
-                    Record New Collection
+                    {isBillingRecordMode ? 'Record UC Billing' : 'Record New Collection'}
                   </h3>
                   <p className="text-xs text-neutral-500">
-                    Add official collection receipt into the cooperative register.
+                    {isBillingRecordMode
+                      ? 'Add a University of Cebu billing receipt directly to the Billing tab.'
+                      : 'Add official collection receipt into the cooperative register.'}
                   </p>
                 </div>
               </div>
@@ -4762,30 +4769,32 @@ function CollectionPageContent() {
             {/* Modal Body */}
             <form onSubmit={handleSaveCollection} className="p-5 overflow-y-auto space-y-4 text-xs">
               {/* Category / Tab Selector */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400 mb-1.5">
-                  Collection Category
-                </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {[
-                    { id: 'credit', label: 'Credit' },
-                    { id: 'sales_services', label: 'Sales & Services' },
-                  ].map(tabOpt => (
-                    <button
-                      key={tabOpt.id}
-                      type="button"
-                      onClick={() => setFormData(prev => ({ ...prev, tab: tabOpt.id as any }))}
-                      className={`py-2 px-2.5 rounded-xl font-bold uppercase text-[11px] transition-all cursor-pointer border ${
-                        formData.tab === tabOpt.id
-                          ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 border-primary dark:border-secondary shadow-2xs'
-                          : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-outline-variant/60 hover:bg-neutral-100'
-                      }`}
-                    >
-                      {tabOpt.label}
-                    </button>
-                  ))}
+              {!isBillingRecordMode && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-neutral-600 dark:text-neutral-400 mb-1.5">
+                    Collection Category
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {[
+                      { id: 'credit', label: 'Credit' },
+                      { id: 'sales_services', label: 'Sales & Services' },
+                    ].map(tabOpt => (
+                      <button
+                        key={tabOpt.id}
+                        type="button"
+                        onClick={() => setFormData(prev => ({ ...prev, tab: tabOpt.id as any }))}
+                        className={`py-2 px-2.5 rounded-xl font-bold uppercase text-[11px] transition-all cursor-pointer border ${
+                          formData.tab === tabOpt.id
+                            ? 'bg-primary dark:bg-secondary text-white dark:text-neutral-950 border-primary dark:border-secondary shadow-2xs'
+                            : 'bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 border-outline-variant/60 hover:bg-neutral-100'
+                        }`}
+                      >
+                        {tabOpt.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Basic Fields */}
               <div className="grid grid-cols-2 gap-3">
@@ -4822,7 +4831,7 @@ function CollectionPageContent() {
               </div>
 
               {/* Payor Name / Member Fields */}
-              {formData.tab === 'sales_services' ? (
+              {isBillingRecordMode ? null : formData.tab === 'sales_services' ? (
                 <div>
                   <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
                     Customer Name
@@ -4911,8 +4920,47 @@ function CollectionPageContent() {
                 </div>
               )}
 
-              {/* Dynamic Fields for Credit */}
-              {formData.tab === 'credit' && (
+              {/* Dynamic Fields for Billing-only Mode */}
+              {isBillingRecordMode ? (
+                <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-300/70 dark:border-emerald-800/40 space-y-3">
+                  <div className="flex items-center justify-between border-b border-emerald-200/80 dark:border-emerald-800/50 pb-2">
+                    <div>
+                      <span className="text-[11px] font-black uppercase tracking-wider text-emerald-900 dark:text-emerald-300 block">
+                        University of Cebu Billing Details
+                      </span>
+                      <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400 font-medium">
+                        After saving, click &quot;Open Sheet&quot; on the row to encode the member breakdown.
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                      Total: ₱{(parseFloat(formData.billing_amount || '0') || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-2 items-center">
+                    <input
+                      type="text"
+                      readOnly
+                      value="University of Cebu Inc. (Billing)"
+                      className="w-full px-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-neutral-900 text-xs font-semibold text-neutral-800 dark:text-neutral-200 cursor-default select-none focus:outline-none"
+                    />
+                    <div className="relative">
+                      <span className="absolute left-2.5 top-1/2 -translate-y-1/2 text-neutral-400 text-xs font-bold">₱</span>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0"
+                        required
+                        value={formData.billing_amount}
+                        onChange={e => setFormData({ ...formData, billing_amount: e.target.value })}
+                        className="w-full pl-6 pr-3 py-2 rounded-xl border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-neutral-900 font-mono text-xs font-bold text-right text-neutral-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
+                        placeholder="0.00"
+                        autoFocus
+                      />
+                    </div>
+                  </div>
+                </div>
+              ) : formData.tab === 'credit' && (
                 <div className="p-4 rounded-2xl bg-emerald-50/70 dark:bg-emerald-950/20 border border-emerald-300/70 dark:border-emerald-800/40 space-y-3.5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-emerald-200/80 dark:border-emerald-800/50 pb-2 gap-1">
                     <div>
@@ -5556,30 +5604,6 @@ function CollectionPageContent() {
                       buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
                     />
                   </div>
-
-                  <div>
-                    <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1 text-xs">
-                      Remarks (Status of Receipt)
-                    </label>
-                    <AnimatedSelect
-                      value={formData.remarks || 'edit'}
-                      onChange={val => setFormData({ ...formData, remarks: val as any })}
-                      options={REMARKS_OPTIONS}
-                      buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1 text-xs">
-                      Collected By / Cashier
-                    </label>
-                    <AnimatedSelect
-                      value={formData.collected_by}
-                      onChange={val => setFormData({ ...formData, collected_by: val })}
-                      options={CASHIER_OPTIONS}
-                      buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
-                    />
-                  </div>
                 </div>
 
                 {/* Conditional Reference No for GCash, Bank Transfer, or Cheque */}
@@ -5641,51 +5665,51 @@ function CollectionPageContent() {
                           value={
                             BANK_OPTIONS.some(b => b.value === formData.bank_name)
                               ? formData.bank_name
-                              : formData.bank_name
-                              ? 'Other Bank'
                               : ''
                           }
                           onChange={val => {
-                            if (val === 'Other Bank') {
-                              setIsCustomBank(true);
-                              if (BANK_OPTIONS.some(b => b.value === formData.bank_name)) {
-                                setFormData({ ...formData, bank_name: '' });
-                              }
-                            } else {
-                              setIsCustomBank(false);
-                              setFormData({ ...formData, bank_name: val });
-                            }
+                            setIsCustomBank(false);
+                            setFormData({ ...formData, bank_name: val });
                           }}
                           options={BANK_OPTIONS}
-                          placeholder="Select Bank"
+                          placeholder="Select Bank (BDO / MBTC)"
                           buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
-                          menuClassName="w-72"
+                          menuClassName="w-full"
                         />
                       </div>
                     </div>
-
-                    {isCustomBank && (
-                      <div className="animate-in fade-in duration-150">
-                        <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1 text-xs">
-                          Specify Other Bank Name <span className="text-rose-500">*</span>
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          autoFocus
-                          value={formData.bank_name}
-                          onChange={e => setFormData({ ...formData, bank_name: e.target.value })}
-                          className="w-full px-3 py-2.5 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs font-bold text-neutral-900 dark:text-white"
-                          placeholder="Enter issuing bank name"
-                        />
-                      </div>
-                    )}
 
                     <p className="text-[10px] text-amber-700 dark:text-amber-300 flex items-center gap-1 font-medium">
                       <span>💡</span> Cheque number and issuing bank will be saved and printed on the official receipt.
                     </p>
                   </div>
                 )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1 text-xs">
+                      Remarks (Status of Receipt)
+                    </label>
+                    <AnimatedSelect
+                      value={formData.remarks || 'edit'}
+                      onChange={val => setFormData({ ...formData, remarks: val as any })}
+                      options={REMARKS_OPTIONS}
+                      buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1 text-xs">
+                      Collected By / Cashier
+                    </label>
+                    <AnimatedSelect
+                      value={formData.collected_by}
+                      onChange={val => setFormData({ ...formData, collected_by: val })}
+                      options={CASHIER_OPTIONS}
+                      buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
+                    />
+                  </div>
+                </div>
               </div>
 
               {/* Modal Actions */}
@@ -6812,10 +6836,10 @@ function CollectionPageContent() {
                             }
                           }}
                           options={BANK_OPTIONS}
-                          placeholder="Select Bank"
+                          placeholder="Select Bank (BDO / MBTC)"
                           disabled={isEditLocked}
                           buttonClassName="bg-white dark:bg-neutral-900 border-outline-variant/60 font-semibold py-2.5 text-xs"
-                          menuClassName="w-72"
+                          menuClassName="w-full"
                         />
                       </div>
                     </div>

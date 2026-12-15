@@ -14,7 +14,8 @@ import {
   RefreshCw,
   FolderOpen,
   ChevronDown,
-  Check
+  Check,
+  Trash2
 } from 'lucide-react';
 
 interface BillingSheetSummary {
@@ -31,6 +32,7 @@ interface BillingTabProps {
   formatDetails: (item: CollectionItem) => string;
   initialSearch?: string;
   initialYear?: string;
+  onDeleteItem?: (item: CollectionItem, e: React.MouseEvent) => void;
 }
 
 const MONTH_LABELS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -131,6 +133,7 @@ export default function BillingTab({
   formatDetails,
   initialSearch = '',
   initialYear = '2026',
+  onDeleteItem,
 }: BillingTabProps) {
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedYear, setSelectedYear] = useState<string>(initialYear || '2026');
@@ -472,17 +475,29 @@ export default function BillingTab({
                         )}
                       </td>
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={e => {
-                            e.stopPropagation();
-                            setActiveSheetItem(item);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors cursor-pointer"
-                        >
-                          <FileSpreadsheet className="w-3.5 h-3.5" />
-                          <span>Open Sheet</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={e => {
+                              e.stopPropagation();
+                              setActiveSheetItem(item);
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs transition-colors cursor-pointer"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            <span>Open Sheet</span>
+                          </button>
+                          {onDeleteItem && (
+                            <button
+                              type="button"
+                              onClick={e => onDeleteItem(item, e)}
+                              className="p-1.5 rounded-xl border border-outline-variant/60 text-neutral-400 hover:text-rose-600 hover:bg-rose-500/10 hover:border-rose-300 dark:hover:border-rose-800 transition-colors cursor-pointer"
+                              title={`Delete OR #${item.or_no || ''}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
