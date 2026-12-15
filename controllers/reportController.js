@@ -3503,7 +3503,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       cib_metrobank: { cur: 632451.36, prev: 50015.68 },
       victo: { cur: 43287.77, prev: 110000.00 },
       climbs_federation: { cur: 105076.43, prev: 100000.00 },
-      other_funds: { cur: 71695.35, prev: 0.00 },
+      other_funds: { cur: 405220.29, prev: 405220.29 },
       nafe: { cur: 10000.00, prev: 0.00 },
       rf_stl: { cur: 43900.00, prev: 43900.00 },
       rf_haw: { cur: 56100.00, prev: 56100.00 },
@@ -3610,7 +3610,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       cib_metrobank: 'CIB - METROBANK',
       victo: 'Cash in Coop Federation - VICTO',
       climbs_federation: 'Cash in Coop Federation - CLIMBS',
-      other_funds: 'Other Funds and Deposits',
+      other_funds: 'Cash in Reserve Funds',
       nafe: 'Cash in Federation - NAFE',
       rf_stl: 'Revolving Fund - STL',
       rf_haw: 'Revolving Fund - HAW',
@@ -3764,6 +3764,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
           stores.cetf_fund.current[m] -= cum.cetf;
           stores.optional_fund.current[m] -= cum.optional;
           stores.community_dev_fund.current[m] -= cum.cdf;
+          stores.other_funds.current[m] -= (cum.reserve + cum.cetf + cum.optional + cum.cdf);
           stores.locker_deposit_payable.current[m] += (cum.lockerDep - cum.refund);
 
           if (m < 10) {
@@ -3816,6 +3817,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
         ['due_cetf_apex', 'reserve_fund', 'cetf_fund', 'optional_fund', 'community_dev_fund'].forEach((fundKey) => {
           if (Array.isArray(statutoryTxsByKey[fundKey])) {
             stores[fundKey].transactions.push(...statutoryTxsByKey[fundKey]);
+            if (fundKey !== 'due_cetf_apex') {
+              stores.other_funds.transactions.push(...statutoryTxsByKey[fundKey]);
+            }
           }
         });
       }
@@ -4154,7 +4158,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
                 line('CIB - METROBANK', 'Cash in Bank - Metrobank Current Account.', stores.cib_metrobank),
                 line('Cash in Coop Federation - VICTO', 'Funds on deposit with VICTO Federation.', stores.victo),
                 line('Cash in Coop Federation - CLIMBS', 'Funds on deposit with CLIMBS Federation.', stores.climbs_federation),
-                line('Other Funds and Deposits', 'Other cooperative funds on deposit.', stores.other_funds),
+                line('Cash in Reserve Funds', 'Cash earmarked for cooperative statutory reserve funds (Reserve Fund, CETF, Optional Fund, Community Development Fund).', stores.other_funds),
                 line('Cash in Federation - NAFE', 'Funds on deposit with NAFE Federation.', stores.nafe)
               ]
             },
