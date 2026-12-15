@@ -3503,7 +3503,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       cib_metrobank: { cur: 632451.36, prev: 50015.68 },
       victo: { cur: 43287.77, prev: 110000.00 },
       climbs_federation: { cur: 105076.43, prev: 100000.00 },
-      other_funds: { cur: 405220.29, prev: 405220.29 },
+      other_funds: { cur: 206717.21, prev: 206717.21 },
       nafe: { cur: 10000.00, prev: 0.00 },
       rf_stl: { cur: 43900.00, prev: 43900.00 },
       rf_haw: { cur: 56100.00, prev: 56100.00 },
@@ -3764,7 +3764,6 @@ export const getFinancialStatementReport = async (req, res, next) => {
           stores.cetf_fund.current[m] -= cum.cetf;
           stores.optional_fund.current[m] -= cum.optional;
           stores.community_dev_fund.current[m] -= cum.cdf;
-          stores.other_funds.current[m] -= (cum.reserve + cum.cetf + cum.optional + cum.cdf);
           stores.locker_deposit_payable.current[m] += (cum.lockerDep - cum.refund);
 
           if (m < 10) {
@@ -3817,9 +3816,6 @@ export const getFinancialStatementReport = async (req, res, next) => {
         ['due_cetf_apex', 'reserve_fund', 'cetf_fund', 'optional_fund', 'community_dev_fund'].forEach((fundKey) => {
           if (Array.isArray(statutoryTxsByKey[fundKey])) {
             stores[fundKey].transactions.push(...statutoryTxsByKey[fundKey]);
-            if (fundKey !== 'due_cetf_apex') {
-              stores.other_funds.transactions.push(...statutoryTxsByKey[fundKey]);
-            }
           }
         });
       }
