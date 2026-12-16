@@ -1313,6 +1313,104 @@ export const getCheckVouchers = async (req, res, next) => {
   }
 };
 
+async function resolveMemberUuidForCheckVoucher(db, rawRecipient, fallbackPayee) {
+  const candidates = [rawRecipient, fallbackPayee]
+    .map((v) => String(v || '').trim())
+    .filter(Boolean);
+  for (const cand of candidates) {
+    const byNo = await db.query(
+      `SELECT id FROM members WHERE member_no::text = $1 LIMIT 1`,
+      [cand]
+    );
+    if (byNo.rowCount > 0) return byNo.rows[0].id;
+
+    const norm = cand.replace(/[,\s]+/g, ' ').trim();
+    const byName = await db.query(
+      `SELECT id FROM members
+       WHERE LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, middle_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, middle_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+       LIMIT 2`,
+      [norm]
+    );
+    if (byName.rowCount === 1) return byName.rows[0].id;
+  }
+  return null;
+}
+
+async function syncCheckVoucherCommonShareToMember(db, cvRow) {
+  if (!cvRow || !cvRow.id) return;
+  await db.query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS invoice_no VARCHAR(100);`).catch(() => {});
+  await db.query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS collection_id VARCHAR(120);`).catch(() => {});
+
+  const prefixPattern = `cv-${cvRow.id}-%`;
+  const existing = await db.query(
+    `DELETE FROM share_capital_transactions WHERE collection_id LIKE $1 OR collection_id = $2 RETURNING member_id`,
+    [prefixPattern, `cv-${cvRow.id}`]
+  );
+  const affectedMembers = new Set(existing.rows.map((r) => r.member_id).filter(Boolean));
+
+  const isCancelled = String(cvRow.status || '').toLowerCase() === 'cancelled';
+  let details = [];
+  if (!isCancelled) {
+    if (Array.isArray(cvRow.details)) {
+      details = cvRow.details;
+    } else if (typeof cvRow.details === 'string') {
+      try {
+        details = JSON.parse(cvRow.details);
+      } catch {
+        details = [];
+      }
+    }
+  }
+
+  const txDate = cvRow.date_released || cvRow.voucher_date || new Date().toISOString().slice(0, 10);
+  const vNo = cvRow.voucher_no ? String(cvRow.voucher_no).trim() : String(cvRow.id);
+  const invoiceNo = cvRow.voucher_no ? `CV ${vNo}` : null;
+  const partStr = cvRow.particulars ? ` (${String(cvRow.particulars).trim()})` : '';
+  const scRemarks = `Check Voucher #${vNo}${partStr}`;
+
+  for (let idx = 0; idx < details.length; idx++) {
+    const d = details[idx];
+    if (!d) continue;
+    const acc = String(d.book_of_account || '').trim();
+    if (!/common\s*shares?|share\s*capital/i.test(acc)) continue;
+    const creditAmt = parseFloat(d.credit) || 0;
+    if (creditAmt <= 0) continue;
+
+    const memberUuid = await resolveMemberUuidForCheckVoucher(db, d.recipient, cvRow.payee);
+    if (!memberUuid) continue;
+
+    await db.query(
+      `INSERT INTO share_capital_transactions
+         (member_id, transaction_type, amount, balance_after, remarks, status, transaction_date, invoice_no, collection_id)
+       VALUES ($1, 'credit', $2, 0, $3, 'completed', $4::timestamptz, $5, $6)`,
+      [memberUuid, creditAmt, scRemarks, txDate, invoiceNo, `cv-${cvRow.id}-${idx}`]
+    );
+    affectedMembers.add(memberUuid);
+  }
+
+  for (const mId of affectedMembers) {
+    await recalculateShareCapitalBalances(db, mId);
+  }
+}
+
+async function unlinkCheckVoucherCommonShare(db, cvIds) {
+  const ids = (Array.isArray(cvIds) ? cvIds : [cvIds]).filter(Boolean);
+  if (ids.length === 0) return;
+  const patterns = ids.map((id) => `cv-${id}-%`);
+  const exacts = ids.map((id) => `cv-${id}`);
+  const deleted = await db.query(
+    `DELETE FROM share_capital_transactions WHERE collection_id LIKE ANY($1::text[]) OR collection_id = ANY($2::text[]) RETURNING member_id`,
+    [patterns, exacts]
+  );
+  const uniqueMembers = [...new Set(deleted.rows.map((r) => r.member_id).filter(Boolean))];
+  for (const mId of uniqueMembers) {
+    await recalculateShareCapitalBalances(db, mId);
+  }
+}
+
 // @desc    Update a check voucher by ID
 // @route   PUT /api/accounts/check-vouchers/:id
 // @access  Protected (Admin, Staff)
@@ -1495,10 +1593,13 @@ export const updateCheckVoucher = async (req, res, next) => {
       [id]
     );
 
+    const updatedCvRow = fullUpdatedCvRes.rows[0] || result.rows[0];
+    await syncCheckVoucherCommonShareToMember(pool, updatedCvRow);
+
     res.status(200).json({
       success: true,
       message: 'Check voucher updated successfully',
-      data: fullUpdatedCvRes.rows[0] || result.rows[0]
+      data: updatedCvRow
     });
   } catch (error) {
     next(error);
@@ -1705,6 +1806,7 @@ export const createCheckVoucher = async (req, res, next) => {
       ]
     );
 
+    await syncCheckVoucherCommonShareToMember(client, result.rows[0]);
     await client.query('COMMIT');
 
     res.status(201).json({
@@ -1746,6 +1848,7 @@ export const deleteCheckVoucher = async (req, res, next) => {
       'DELETE FROM check_vouchers WHERE id = $1 RETURNING id, voucher_no, payee',
       [id]
     );
+    await unlinkCheckVoucherCommonShare(pool, [id]);
 
     res.status(200).json({
       success: true,
@@ -1766,6 +1869,7 @@ export const bulkDeleteCheckVouchers = async (req, res, next) => {
 
     if (all === true) {
       const result = await query("DELETE FROM check_vouchers WHERE status IS NULL OR status != 'filed' RETURNING id");
+      await unlinkCheckVoucherCommonShare(pool, result.rows.map((r) => r.id));
       return res.status(200).json({
         success: true,
         message: `${result.rowCount} unfiled check voucher(s) removed successfully (filed/locked vouchers preserved)`,
@@ -1784,6 +1888,7 @@ export const bulkDeleteCheckVouchers = async (req, res, next) => {
       "DELETE FROM check_vouchers WHERE id = ANY($1::uuid[]) AND (status IS NULL OR status != 'filed') RETURNING id",
       [ids]
     );
+    await unlinkCheckVoucherCommonShare(pool, result.rows.map((r) => r.id));
 
     res.status(200).json({
       success: true,
