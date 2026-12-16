@@ -3498,9 +3498,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
 
     // Baseline Audited Figures from Official Statement of Financial Condition (January 01, 2026 vs Jan 01, 2025)
     const BASELINE = {
-      cash_in_vault: { cur: 323314.63, prev: 2045.00 },
-      cib_bdo: { cur: 2031307.38, prev: 35526.34 },
-      cib_metrobank: { cur: 632451.36, prev: 50015.68 },
+      cash_in_vault: { cur: 323314.63, prev: 323314.63 },
+      cib_bdo: { cur: 2031307.38, prev: 2031307.38 },
+      cib_metrobank: { cur: 632451.36, prev: 632451.36 },
       victo: { cur: 43287.77, prev: 110000.00 },
       climbs_federation: { cur: 105076.43, prev: 100000.00 },
       other_funds: { cur: 0.00, prev: 0.00 },
