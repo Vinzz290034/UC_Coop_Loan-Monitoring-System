@@ -1393,11 +1393,12 @@ async function syncCheckVoucherCommonShareToMember(db, cvRow) {
     const memberUuid = await resolveMemberUuidForCheckVoucher(db, d.recipient, cvRow.payee);
     if (!memberUuid) continue;
 
-    // Avoid duplicating an existing manual entry for the same member, date, and amount
+    // Avoid duplicating an existing manual entry for the same member & amount within ±5 days
+    // (payroll CVs are often dated 1-3 days before the 15th/30th SD manual entry)
     const dupManual = await db.query(
       `SELECT id FROM share_capital_transactions
        WHERE member_id = $1 AND transaction_type = 'credit' AND amount = $2
-         AND transaction_date::date = ($3::timestamptz)::date
+         AND ABS(transaction_date::date - ($3::timestamptz)::date) <= 5
          AND collection_id IS NULL
        LIMIT 1`,
       [memberUuid, creditAmt, txDate]
@@ -1440,6 +1441,24 @@ async function ensureCheckVoucherCommonSharesSynced() {
       try {
         await query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS invoice_no VARCHAR(100);`).catch(() => {});
         await query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS collection_id VARCHAR(120);`).catch(() => {});
+        // Clean up any CV-synced entries that overlap with an existing Manual Entry (±5 days, same member & amount)
+        const deduped = await query(`
+          DELETE FROM share_capital_transactions sct_cv
+          WHERE sct_cv.collection_id LIKE 'cv-%'
+            AND EXISTS (
+              SELECT 1 FROM share_capital_transactions sct_man
+              WHERE sct_man.member_id = sct_cv.member_id
+                AND sct_man.collection_id IS NULL
+                AND sct_man.transaction_type = 'credit'
+                AND sct_man.amount = sct_cv.amount
+                AND ABS(sct_man.transaction_date::date - sct_cv.transaction_date::date) <= 5
+            )
+          RETURNING sct_cv.member_id
+        `);
+        const dedupMembers = [...new Set(deduped.rows.map((r) => r.member_id).filter(Boolean))];
+        for (const mId of dedupMembers) {
+          await recalculateShareCapitalBalances(pool, mId);
+        }
         const cvs = await query(`
           SELECT id, voucher_no, voucher_date, date_released, payee, particulars, details, status
           FROM check_vouchers
