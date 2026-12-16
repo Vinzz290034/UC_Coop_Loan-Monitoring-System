@@ -3504,7 +3504,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       victo: { cur: 43287.77, prev: 43287.77 },
       climbs_federation: { cur: 105076.43, prev: 105076.43 },
       other_funds: { cur: 0.00, prev: 0.00 },
-      nafe: { cur: 10000.00, prev: 0.00 },
+      nafe: { cur: 10000.00, prev: 10000.00 },
       rf_stl: { cur: 43900.00, prev: 43900.00 },
       rf_haw: { cur: 56100.00, prev: 56100.00 },
       rf_operation: { cur: 100000.00, prev: 40000.00 },

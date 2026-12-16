@@ -11,7 +11,7 @@ export const OPENING_BASELINE = {
   victo: { label: 'Cash in Coop Federation - Victo', type: 'Asset', normal: 'debit', cur: 43287.77, prev: 43287.77 },
   climbs_federation: { label: 'Cash in Coop Federation - CLIMBS', type: 'Asset', normal: 'debit', cur: 105076.43, prev: 105076.43 },
   other_funds: { label: 'Cash in Reserve Funds', type: 'Asset', normal: 'debit', cur: 0.00, prev: 0.00 },
-  nafe: { label: 'Cash in Coop Federation - NAFE', type: 'Asset', normal: 'debit', cur: 10000.00, prev: 0.00 },
+  nafe: { label: 'Cash in Coop Federation - NAFE', type: 'Asset', normal: 'debit', cur: 10000.00, prev: 10000.00 },
   rf_stl: { label: 'Revolving Fund - STL', type: 'Asset', normal: 'debit', cur: 43900.00, prev: 43900.00 },
   rf_haw: { label: 'Revolving Fund - HAW', type: 'Asset', normal: 'debit', cur: 56100.00, prev: 56100.00 },
   rf_operation: { label: 'Revolving Fund - Operation', type: 'Asset', normal: 'debit', cur: 100000.00, prev: 40000.00 },
