@@ -1761,6 +1761,43 @@ function LoansPageContent() {
       setDisburseDateSubmitting(false);
     }
   };
+
+  const handleQuickMarkFullyPaid = (loan: Loan, e?: React.MouseEvent) => {
+    if (!isAdminOrManager || isTableEditLocked) return;
+    if (e) e.stopPropagation();
+    const lafDisplay = loan.laf_no ? `LAF #${loan.laf_no}` : `Contract #${String(loan.id).slice(0, 8)}`;
+    const borrower = formatBorrowerName(loan);
+    showDialog(
+      'Mark Loan as Fully Paid',
+      `Mark ${lafDisplay} for ${borrower} as Fully Paid? All remaining installments will be marked as paid and remaining balance set to ₱0.00.`,
+      'confirm',
+      async () => {
+        try {
+          setUpdatingLoanFieldId(`${loan.id}-status`);
+          await api.put(`/loans/${loan.id}`, {
+            mark_fully_paid: true,
+            status: 'fully_paid',
+          });
+          await fetchLoans();
+          if (expandedLoanId && String(expandedLoanId) === String(loan.id)) {
+            try {
+              const response = await api.get(`/loans/${loan.id}`);
+              setLoanDetails(response.data.data);
+            } catch (err) {
+              console.warn('Failed to refresh expanded loan details:', err);
+            }
+          }
+          showDialog('Loan Marked Fully Paid', `${lafDisplay} for ${borrower} is now marked as Fully Paid.`, 'success');
+        } catch (err: any) {
+          console.error('Failed to mark loan fully paid:', err);
+          showDialog('Update Failed', err.response?.data?.error?.message || 'Failed to mark loan as fully paid.', 'error');
+        } finally {
+          setUpdatingLoanFieldId(null);
+        }
+      },
+      'Mark Fully Paid'
+    );
+  };
   const [applyServiceFee, setApplyServiceFee] = useState<string>('100');
   const [applyInsurance, setApplyInsurance] = useState<string>('11');
   const [applyFixedDeposit, setApplyFixedDeposit] = useState<string>('0');
@@ -4454,6 +4491,25 @@ function LoansPageContent() {
                                             <Check className="w-2.5 h-2.5 text-emerald-400 dark:text-emerald-600" />
                                             <span>{statusObj.text}</span>
                                           </span>
+                                        ) : isAdminOrManager && !isTableEditLocked ? (
+                                          <button
+                                            type="button"
+                                            disabled={updatingLoanFieldId === `${loan.id}-status`}
+                                            onClick={(e) => handleQuickMarkFullyPaid(loan, e)}
+                                            title="Click to mark this loan as Fully Paid"
+                                            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold border transition-all cursor-pointer hover:brightness-95 active:scale-95 ${
+                                              statusObj.text === 'ACTIVE'
+                                                ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-300 dark:border-emerald-700'
+                                                : statusObj.text === 'APPROVED'
+                                                ? 'bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300 border-blue-300 dark:border-blue-700'
+                                                : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border-amber-300 dark:border-amber-700'
+                                            }`}
+                                          >
+                                            {statusObj.text === 'ACTIVE' && (
+                                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                                            )}
+                                            <span>{updatingLoanFieldId === `${loan.id}-status` ? 'SAVING...' : statusObj.text}</span>
+                                          </button>
                                         ) : statusObj.text === 'ACTIVE' ? (
                                           <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700">
                                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
