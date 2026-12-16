@@ -9,7 +9,7 @@ export const OPENING_BASELINE = {
   cib_bdo: { label: 'Cash in Bank - BDO', type: 'Asset', normal: 'debit', cur: 2031307.38, prev: 2031307.38 },
   cib_metrobank: { label: 'Cash in Bank - MBTC', type: 'Asset', normal: 'debit', cur: 632451.36, prev: 632451.36 },
   victo: { label: 'Cash in Coop Federation - Victo', type: 'Asset', normal: 'debit', cur: 43287.77, prev: 43287.77 },
-  climbs_federation: { label: 'Cash in Coop Federation - CLIMBS', type: 'Asset', normal: 'debit', cur: 105076.43, prev: 100000.00 },
+  climbs_federation: { label: 'Cash in Coop Federation - CLIMBS', type: 'Asset', normal: 'debit', cur: 105076.43, prev: 105076.43 },
   other_funds: { label: 'Cash in Reserve Funds', type: 'Asset', normal: 'debit', cur: 0.00, prev: 0.00 },
   nafe: { label: 'Cash in Coop Federation - NAFE', type: 'Asset', normal: 'debit', cur: 10000.00, prev: 0.00 },
   rf_stl: { label: 'Revolving Fund - STL', type: 'Asset', normal: 'debit', cur: 43900.00, prev: 43900.00 },
