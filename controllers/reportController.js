@@ -3501,7 +3501,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       cash_in_vault: { cur: 323314.63, prev: 323314.63 },
       cib_bdo: { cur: 2031307.38, prev: 2031307.38 },
       cib_metrobank: { cur: 632451.36, prev: 632451.36 },
-      victo: { cur: 43287.77, prev: 110000.00 },
+      victo: { cur: 43287.77, prev: 43287.77 },
       climbs_federation: { cur: 105076.43, prev: 100000.00 },
       other_funds: { cur: 0.00, prev: 0.00 },
       nafe: { cur: 10000.00, prev: 0.00 },
