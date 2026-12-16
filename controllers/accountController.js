@@ -1324,13 +1324,20 @@ async function resolveMemberUuidForCheckVoucher(db, rawRecipient, fallbackPayee)
     );
     if (byNo.rowCount > 0) return byNo.rows[0].id;
 
-    const norm = cand.replace(/[,\s]+/g, ' ').trim();
+    const norm = cand.replace(/[.,\s]+/g, ' ').trim();
     const byName = await db.query(
       `SELECT id FROM members
-       WHERE LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, middle_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
-          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, last_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
-          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
-          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, middle_name)), '[,\\s]+', ' ', 'g')) = LOWER($1)
+       WHERE LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, middle_name, last_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, last_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, middle_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+          OR (
+            COALESCE(TRIM(middle_name), '') != ''
+            AND (
+              LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', first_name, LEFT(TRIM(middle_name), 1), last_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+              OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, LEFT(TRIM(middle_name), 1))), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+            )
+          )
        LIMIT 2`,
       [norm]
     );
