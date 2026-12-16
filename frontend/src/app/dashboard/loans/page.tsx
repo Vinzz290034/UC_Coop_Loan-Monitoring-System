@@ -1795,7 +1795,8 @@ function LoansPageContent() {
           setUpdatingLoanFieldId(null);
         }
       },
-      'Mark Fully Paid'
+      'Mark Fully Paid',
+      'Cancel'
     );
   };
   const [applyServiceFee, setApplyServiceFee] = useState<string>('100');
@@ -9866,8 +9867,22 @@ function LoansPageContent() {
       `}} />
       {/* UNIFIED DIALOGUE / CONFIRM MODAL */}
       {dialogConfig.isOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 backdrop-blur-sm p-4 animate-modal-backdrop">
-          <div className="bg-white dark:bg-surface-container-low border border-outline-variant/70 rounded-3xl w-full max-w-sm shadow-2xl p-6 relative animate-modal-pop text-center space-y-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-neutral-950/60 backdrop-blur-sm p-4 animate-modal-backdrop"
+          onClick={() => setDialogConfig((prev) => ({ ...prev, isOpen: false }))}
+        >
+          <div
+            className="bg-white dark:bg-surface-container-low border border-outline-variant/70 rounded-3xl w-full max-w-sm shadow-2xl p-6 relative animate-modal-pop text-center space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setDialogConfig((prev) => ({ ...prev, isOpen: false }))}
+              className="absolute right-4 top-4 w-8 h-8 rounded-full flex items-center justify-center hover:bg-neutral/10 dark:hover:bg-neutral/20 text-neutral-500 hover:text-on-surface dark:text-neutral-400 dark:hover:text-white transition-all cursor-pointer"
+              title="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
             {/* Header Icon */}
             <div className="mx-auto w-12 h-12 rounded-full flex items-center justify-center text-lg font-bold">
               {dialogConfig.type === 'success' && (
