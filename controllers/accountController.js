@@ -283,6 +283,7 @@ export const transferShareCapital = async (req, res, next) => {
 // @access  Protected (Admin, Manager, Member-Owner)
 export const getShareCapital = async (req, res, next) => {
   try {
+    await ensureCheckVoucherCommonSharesSynced();
     const { memberId } = req.params;
 
     // RBAC: Member can only view their own
@@ -327,6 +328,7 @@ export const getShareCapital = async (req, res, next) => {
 // @access  Protected (Admin, Staff)
 export const getAllShareCapitalSummary = async (req, res, next) => {
   try {
+    await ensureCheckVoucherCommonSharesSynced();
     const targetYear = Number(req.query.year) || new Date().getFullYear();
 
     const [result, txRes] = await Promise.all([
@@ -1338,6 +1340,8 @@ async function resolveMemberUuidForCheckVoucher(db, rawRecipient, fallbackPayee)
               OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, first_name, LEFT(TRIM(middle_name), 1))), '[.,\\s]+', ' ', 'g')) = LOWER($1)
             )
           )
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', SPLIT_PART(TRIM(first_name), ' ', 1), last_name)), '[.,\\s]+', ' ', 'g')) = LOWER($1)
+          OR LOWER(REGEXP_REPLACE(TRIM(CONCAT_WS(' ', last_name, SPLIT_PART(TRIM(first_name), ' ', 1))), '[.,\\s]+', ' ', 'g')) = LOWER($1)
        LIMIT 2`,
       [norm]
     );
@@ -1389,6 +1393,17 @@ async function syncCheckVoucherCommonShareToMember(db, cvRow) {
     const memberUuid = await resolveMemberUuidForCheckVoucher(db, d.recipient, cvRow.payee);
     if (!memberUuid) continue;
 
+    // Avoid duplicating an existing manual entry for the same member, date, and amount
+    const dupManual = await db.query(
+      `SELECT id FROM share_capital_transactions
+       WHERE member_id = $1 AND transaction_type = 'credit' AND amount = $2
+         AND transaction_date::date = ($3::timestamptz)::date
+         AND collection_id IS NULL
+       LIMIT 1`,
+      [memberUuid, creditAmt, txDate]
+    );
+    if (dupManual.rowCount > 0) continue;
+
     await db.query(
       `INSERT INTO share_capital_transactions
          (member_id, transaction_type, amount, balance_after, remarks, status, transaction_date, invoice_no, collection_id)
@@ -1416,6 +1431,35 @@ async function unlinkCheckVoucherCommonShare(db, cvIds) {
   for (const mId of uniqueMembers) {
     await recalculateShareCapitalBalances(db, mId);
   }
+}
+
+let cvCommonShareBackfillPromise = null;
+async function ensureCheckVoucherCommonSharesSynced() {
+  if (!cvCommonShareBackfillPromise) {
+    cvCommonShareBackfillPromise = (async () => {
+      try {
+        await query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS invoice_no VARCHAR(100);`).catch(() => {});
+        await query(`ALTER TABLE share_capital_transactions ADD COLUMN IF NOT EXISTS collection_id VARCHAR(120);`).catch(() => {});
+        const cvs = await query(`
+          SELECT id, voucher_no, voucher_date, date_released, payee, particulars, details, status
+          FROM check_vouchers
+          WHERE COALESCE(LOWER(status), 'edit') != 'cancelled'
+            AND details::text ~* 'common\\s*shares?|share\\s*capital'
+            AND NOT EXISTS (
+              SELECT 1 FROM share_capital_transactions sct
+              WHERE sct.collection_id LIKE ('cv-' || check_vouchers.id || '-%')
+                 OR sct.collection_id = ('cv-' || check_vouchers.id)
+            )
+        `);
+        for (const cv of cvs.rows) {
+          await syncCheckVoucherCommonShareToMember(pool, cv);
+        }
+      } catch (err) {
+        console.warn('Check voucher common share backfill warning:', err.message);
+      }
+    })();
+  }
+  return cvCommonShareBackfillPromise;
 }
 
 // @desc    Update a check voucher by ID
