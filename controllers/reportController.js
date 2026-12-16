@@ -4092,22 +4092,47 @@ export const getFinancialStatementReport = async (req, res, next) => {
       });
     }
 
-    // Attach Loan portfolio transactions from Loan Products report
+    // Attach Loan portfolio disbursements (+) and principal repayments (-) from Loan Products report
     const attachLoanTxs = (pName, storeKey) => {
       const p = (loanCur?.products || []).find(prod => prod.product_name === pName);
       if (!p) return;
+      const addMonthDelta = (rawDate, delta) => {
+        if (!delta || !rawDate || rawDate === 'N/A') return;
+        const mIdx = Number(String(rawDate).slice(5, 7)) - 1;
+        if (mIdx < 0 || mIdx > 11) return;
+        for (let cm = mIdx; cm < 12; cm++) {
+          stores[storeKey].current[cm] = Math.round(((stores[storeKey].current[cm] || 0) + delta) * 100) / 100;
+        }
+      };
       (p.borrowers || []).forEach(b => {
+        const amt = parseFloat(b.principal) || 0;
+        addMonthDelta(b.date, amt);
         stores[storeKey].transactions.push({
           date: b.date || 'N/A',
           month: b.date && b.date !== 'N/A' ? Number(b.date.slice(5, 7)) : null,
           year: targetYear,
           payee: b.member_name || 'Borrower',
-          particulars: `${pName} Contract #${b.laf_no || ''}`,
+          particulars: `${pName} Release #${b.laf_no || ''}`,
           voucher_no: b.voucher_no || null,
           voucher_id: b.voucher_id || null,
           or_no: b.laf_no || null,
           source: b.voucher_no ? 'check_voucher' : 'loan_contract',
-          amount: parseFloat(b.principal) || 0
+          amount: amt
+        });
+      });
+      (p.repayments || []).forEach(r => {
+        const amt = parseFloat(r.principal) || 0;
+        if (amt <= 0) return;
+        addMonthDelta(r.date, -amt);
+        stores[storeKey].transactions.push({
+          date: r.date || 'N/A',
+          month: r.date && r.date !== 'N/A' ? Number(r.date.slice(5, 7)) : null,
+          year: targetYear,
+          payee: r.member_name || 'Borrower',
+          particulars: `${pName} Principal Repayment (${r.source || 'Collection'})`,
+          or_no: r.or_no && r.or_no !== '—' ? r.or_no : null,
+          source: 'collection',
+          amount: -amt
         });
       });
     };
