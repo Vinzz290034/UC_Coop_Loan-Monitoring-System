@@ -1114,7 +1114,7 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                             const tB = new Date(b.disbursed_at || b.created_at || 0).getTime();
                             return tB - tA;
                           })
-                          .map((loan, idx) => {
+                          .map((loan, idx, arr) => {
                             const isPaid = loan.status === 'fully_paid' || parseFloat(loan.remaining_balance) <= 0;
                             const isDelinquent = ['defaulted'].includes(loan.status) || (!isPaid && parseFloat(loan.remaining_balance) > 0);
 
@@ -1125,7 +1125,7 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                                   !isPaid ? 'bg-amber-50/20 dark:bg-amber-950/10' : ''
                                 }`}
                               >
-                                <td className="px-2.5 py-2.5 font-mono text-[11px] text-neutral-400">{idx + 1}</td>
+                                <td className="px-2.5 py-2.5 font-mono text-[11px] text-neutral-400">{arr.length - idx}</td>
                                 <td className="px-2.5 py-2.5 whitespace-nowrap font-mono">
                                   {loan.status === 'pending_approval' ? (
                                     <span className="text-neutral-400 font-sans">—</span>
