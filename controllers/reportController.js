@@ -4116,6 +4116,17 @@ export const getFinancialStatementReport = async (req, res, next) => {
         ORDER BY COALESCE(l.disbursed_at, l.created_at) DESC
       `);
 
+      const classifyActiveLoanProduct = (loan) => {
+        const text = `${loan.product_name || ''} ${loan.purpose || ''} ${loan.remarks || ''} ${loan.laf_no || ''}`.toLowerCase();
+        if (/calamity/.test(text)) return 'Calamity Loan';
+        if (/cash\s*express/.test(text)) return 'Cash Express';
+        if (/special\s*occasion|special\s*loan/.test(text)) return 'Special Occasion';
+        if (/emergency/.test(text)) return 'Emergency Loan';
+        if (/petty\s*cash/.test(text)) return 'Petty Cash Loan';
+        if (/project/.test(text)) return 'Project Loan';
+        return 'Salary Loan';
+      };
+
       const productToStoreKey = {
         'Salary Loan': 'reg_loans',
         'Project Loan': 'reg_loans',
@@ -4133,7 +4144,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
         const outstanding = Math.round(Math.max(0, origPrincipal - paidPrincipal) * 100) / 100;
         if (outstanding <= 0.004) return;
 
-        const pName = classifyLoanRecord(l);
+        const pName = classifyActiveLoanProduct(l);
         const storeKey = productToStoreKey[pName];
         if (!storeKey || !stores[storeKey]) return;
 
