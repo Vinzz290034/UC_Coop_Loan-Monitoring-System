@@ -286,6 +286,12 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
       return;
     }
 
+    if (t.source === 'loan_contract') {
+      const searchVal = t.or_no || t.payee || '';
+      router.push(`/dashboard/loans?tab=loans${searchVal ? `&search=${encodeURIComponent(searchVal)}` : ''}`);
+      return;
+    }
+
     if (t.source === 'sales_registry' || t.source === 'collection' || t.or_no) {
       const searchVal = t.or_no || t.payee;
       const params = new URLSearchParams();
