@@ -4092,58 +4092,76 @@ export const getFinancialStatementReport = async (req, res, next) => {
       });
     }
 
-    // Attach Loan portfolio disbursements (+) and principal repayments (-) from Loan Products report
-    const attachLoanTxs = (pName, storeKey) => {
-      const p = (loanCur?.products || []).find(prod => prod.product_name === pName);
-      if (!p) return;
-      const addMonthDelta = (rawDate, delta) => {
-        if (!delta || !rawDate || rawDate === 'N/A') return;
-        const mIdx = Number(String(rawDate).slice(5, 7)) - 1;
-        if (mIdx < 0 || mIdx > 11) return;
-        for (let cm = mIdx; cm < 12; cm++) {
-          stores[storeKey].current[cm] = Math.round(((stores[storeKey].current[cm] || 0) + delta) * 100) / 100;
-        }
+    // Populate Loans Receivable from active/unpaid loans only (excludes Fully Paid loans; uses remaining unpaid principal)
+    if (isBaselineYear) {
+      const loanKeys = ['reg_loans', 'cash_express', 'special_loans', 'emergency_loans', 'calamity_loans', 'petty_cash_loan'];
+      loanKeys.forEach((k) => {
+        stores[k].current = Array(12).fill(0);
+        stores[k].transactions = [];
+      });
+
+      const activeLoansRes = await pool.query(`
+        SELECT
+          l.id, l.laf_no, l.principal_amount, l.status, l.disbursed_at, l.created_at,
+          l.payment_mode AS purpose, l.disbursement_remarks AS remarks,
+          lp.name AS product_name,
+          COALESCE(NULLIF(TRIM(CONCAT_WS(' ', m.first_name, m.last_name)), ''), 'Coop Member') AS member_name,
+          COALESCE(SUM(rs.principal_paid), 0) AS principal_paid
+        FROM loans l
+        LEFT JOIN members m ON l.member_id = m.id
+        LEFT JOIN loan_products lp ON l.loan_product_id = lp.id
+        LEFT JOIN repayment_schedules rs ON l.id = rs.loan_id
+        WHERE LOWER(COALESCE(l.status, '')) IN ('disbursed', 'active', 'defaulted')
+        GROUP BY l.id, lp.name, m.first_name, m.last_name
+        ORDER BY COALESCE(l.disbursed_at, l.created_at) DESC
+      `);
+
+      const productToStoreKey = {
+        'Salary Loan': 'reg_loans',
+        'Project Loan': 'reg_loans',
+        'Cash Express': 'cash_express',
+        'Special Occasion': 'special_loans',
+        'Emergency Loan': 'emergency_loans',
+        'Calamity Loan': 'calamity_loans',
+        'Petty Cash': 'petty_cash_loan',
+        'Petty Cash Loan': 'petty_cash_loan',
       };
-      (p.borrowers || []).forEach(b => {
-        const amt = parseFloat(b.principal) || 0;
-        addMonthDelta(b.date, amt);
-        stores[storeKey].transactions.push({
-          date: b.date || 'N/A',
-          month: b.date && b.date !== 'N/A' ? Number(b.date.slice(5, 7)) : null,
-          year: targetYear,
-          payee: b.member_name || 'Borrower',
-          particulars: `${pName} Release #${b.laf_no || ''}`,
-          voucher_no: b.voucher_no || null,
-          voucher_id: b.voucher_id || null,
-          or_no: b.laf_no || null,
-          source: b.voucher_no ? 'check_voucher' : 'loan_contract',
-          amount: amt
-        });
+
+      activeLoansRes.rows.forEach((l) => {
+        const origPrincipal = parseFloat(l.principal_amount) || 0;
+        const paidPrincipal = parseFloat(l.principal_paid) || 0;
+        const outstanding = Math.round(Math.max(0, origPrincipal - paidPrincipal) * 100) / 100;
+        if (outstanding <= 0.004) return;
+
+        const pName = classifyLoanRecord(l);
+        const storeKey = productToStoreKey[pName];
+        if (!storeKey || !stores[storeKey]) return;
+
+        const rawDate = l.disbursed_at || l.created_at;
+        const dObj = rawDate ? new Date(rawDate) : null;
+        const dateStr = dObj && !isNaN(dObj.getTime()) ? dObj.toISOString().split('T')[0] : 'N/A';
+        const dYear = dObj && !isNaN(dObj.getTime()) ? dObj.getFullYear() : targetYear;
+        const startMonth = dYear < targetYear ? 0 : (dYear === targetYear && dObj ? dObj.getMonth() : 12);
+
+        if (startMonth <= 11) {
+          for (let cm = startMonth; cm < 12; cm++) {
+            stores[storeKey].current[cm] = Math.round(((stores[storeKey].current[cm] || 0) + outstanding) * 100) / 100;
+          }
+          stores[storeKey].transactions.push({
+            date: dateStr,
+            month: dObj && !isNaN(dObj.getTime()) ? dObj.getMonth() + 1 : null,
+            year: dYear,
+            payee: l.member_name || 'Borrower',
+            particulars: paidPrincipal > 0
+              ? `${pName} #${l.laf_no || l.id} (Orig ₱${origPrincipal.toLocaleString('en-US', { minimumFractionDigits: 2 })} − Paid ₱${paidPrincipal.toLocaleString('en-US', { minimumFractionDigits: 2 })})`
+              : `${pName} #${l.laf_no || l.id}`,
+            or_no: l.laf_no || null,
+            source: 'loan_contract',
+            amount: outstanding
+          });
+        }
       });
-      (p.repayments || []).forEach(r => {
-        const amt = parseFloat(r.principal) || 0;
-        if (amt <= 0) return;
-        addMonthDelta(r.date, -amt);
-        stores[storeKey].transactions.push({
-          date: r.date || 'N/A',
-          month: r.date && r.date !== 'N/A' ? Number(r.date.slice(5, 7)) : null,
-          year: targetYear,
-          payee: r.member_name || 'Borrower',
-          particulars: `${pName} Principal Repayment (${r.source || 'Collection'})`,
-          or_no: r.or_no && r.or_no !== '—' ? r.or_no : null,
-          source: 'collection',
-          amount: -amt
-        });
-      });
-    };
-    attachLoanTxs('Salary Loan', 'reg_loans');
-    attachLoanTxs('Project Loan', 'reg_loans');
-    attachLoanTxs('Cash Express', 'cash_express');
-    attachLoanTxs('Special Occasion', 'special_loans');
-    attachLoanTxs('Emergency Loan', 'emergency_loans');
-    attachLoanTxs('Calamity Loan', 'calamity_loans');
-    attachLoanTxs('Petty Cash', 'petty_cash_loan');
-    attachLoanTxs('Petty Cash Loan', 'petty_cash_loan');
+    }
 
     // Helper to format line
     const line = (title, description, store, alwaysShow = true, isDeduction = false, customTransactions = null) => {
