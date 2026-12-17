@@ -1087,22 +1087,22 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                 {/* Loans Table */}
                 <div className="border border-outline-variant/50 rounded-2xl overflow-hidden bg-white dark:bg-surface-container-low shadow-sm">
                   <div className="overflow-x-auto max-h-[500px] overflow-y-auto scrollbar-thin">
-                    <table className="w-full text-left border-collapse min-w-[950px]">
+                    <table className="w-full text-left border-collapse">
                       <thead className="sticky top-0 z-10 bg-surface-container-low dark:bg-surface-container-high/80 backdrop-blur-md border-b border-outline-variant/60">
                         <tr>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">#</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">LAF No</th>
-                          <th className="px-4 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider min-w-[200px] whitespace-nowrap">Loan Product</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Disbursed</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap text-center">Terms</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Amount Loaned</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Total Paid</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Balance</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-center">Status</th>
-                          <th className="px-3.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-right">Ledger</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">#</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">LAF No</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">Loan Product</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Disbursed</th>
+                          <th className="px-2 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap text-center">Terms</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Amount</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Paid</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">Balance</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-center">Status</th>
+                          <th className="px-2.5 py-2.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-right">Actions</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-outline-variant/30 font-body text-xs text-on-surface dark:text-white/90">
+                      <tbody className="divide-y divide-outline-variant/30 font-body text-[11px] text-on-surface dark:text-white/90">
                         {loans
                           .filter(l => {
                             if (loanFilter === 'active') return ['disbursed', 'active', 'approved', 'defaulted'].includes(l.status);
@@ -1120,22 +1120,22 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                                   !isPaid ? 'bg-amber-50/20 dark:bg-amber-950/10' : ''
                                 }`}
                               >
-                                <td className="px-3.5 py-3 font-mono text-[11px] text-neutral-400">{idx + 1}</td>
-                                <td className="px-3.5 py-3 whitespace-nowrap font-mono">
+                                <td className="px-2.5 py-2.5 font-mono text-[11px] text-neutral-400">{idx + 1}</td>
+                                <td className="px-2.5 py-2.5 whitespace-nowrap font-mono">
                                   {loan.status === 'pending_approval' ? (
                                     <span className="text-neutral-400 font-sans">—</span>
                                   ) : loan.laf_no ? (
-                                    <span className="font-mono text-[11px] font-bold text-primary dark:text-secondary px-2 py-0.5 rounded-md bg-primary/10 dark:bg-secondary/10 border border-primary/20 dark:border-secondary/20">
-                                      LAF #{loan.laf_no}
+                                    <span className="font-mono text-[10.5px] font-bold text-primary dark:text-secondary px-1.5 py-0.5 rounded-md bg-primary/10 dark:bg-secondary/10 border border-primary/20 dark:border-secondary/20">
+                                      #{loan.laf_no}
                                     </span>
                                   ) : (
                                     <span className="text-neutral-400 font-sans">—</span>
                                   )}
                                 </td>
-                                <td className="px-4 py-3 font-medium text-on-surface dark:text-white min-w-[200px] whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 font-medium text-on-surface dark:text-white max-w-[175px] leading-snug">
                                   {loan.product_name || 'Loan Contract'}
                                 </td>
-                                <td className="px-3.5 py-3 font-mono text-[11px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 font-mono text-[10.5px] text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
                                   {loan.status !== 'pending_approval' && loan.disbursed_at ? (
                                     new Date(loan.disbursed_at).toLocaleDateString('en-US', {
                                       month: 'short',
@@ -1146,23 +1146,23 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                                     <span className="text-neutral-400">—</span>
                                   )}
                                 </td>
-                                <td className="px-3.5 py-3 font-mono text-[11px] text-center whitespace-nowrap">
-                                  {loan.term_months ? `${loan.term_months} mos` : '—'}
+                                <td className="px-2.5 py-2.5 font-mono text-[10.5px] text-center whitespace-nowrap">
+                                  {loan.term_months ? `${loan.term_months}m` : '—'}
                                 </td>
-                                <td className="px-3.5 py-3 font-mono font-bold whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 font-mono font-bold whitespace-nowrap">
                                   {formatCurrency(loan.principal_amount)}
                                 </td>
-                                <td className="px-3.5 py-3 font-mono font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 font-mono font-semibold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
                                   {formatCurrency(loan.total_paid || 0)}
                                 </td>
-                                <td className="px-3.5 py-3 font-mono font-bold whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 font-mono font-bold whitespace-nowrap">
                                   {isPaid ? (
                                     <span className="text-neutral-400 font-normal">₱0.00</span>
                                   ) : (
                                     <span className="text-tertiary font-bold">{formatCurrency(loan.remaining_balance || 0)}</span>
                                   )}
                                 </td>
-                                <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                                <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
                                   {loan.status === 'pending_approval' ? (
                                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
                                       <Clock className="w-3 h-3" /> Pending
