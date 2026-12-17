@@ -1109,6 +1109,11 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                             if (loanFilter === 'fully_paid') return l.status === 'fully_paid';
                             return true;
                           })
+                          .sort((a, b) => {
+                            const tA = new Date(a.disbursed_at || a.created_at || 0).getTime();
+                            const tB = new Date(b.disbursed_at || b.created_at || 0).getTime();
+                            return tB - tA;
+                          })
                           .map((loan, idx) => {
                             const isPaid = loan.status === 'fully_paid' || parseFloat(loan.remaining_balance) <= 0;
                             const isDelinquent = ['defaulted'].includes(loan.status) || (!isPaid && parseFloat(loan.remaining_balance) > 0);
