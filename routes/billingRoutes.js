@@ -1,5 +1,5 @@
 import express from 'express';
-import { getBillingQueue, getAgingReport, getBillingByLoanId, getPayrollCollectionList, updateScheduleRow, deleteScheduleRow } from '../controllers/billingController.js';
+import { getBillingQueue, getAgingReport, getBillingByLoanId, getPayrollCollectionList, createScheduleRow, reorderScheduleRows, updateScheduleRow, deleteScheduleRow } from '../controllers/billingController.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
 
 const router = express.Router();
@@ -15,6 +15,8 @@ router.get('/payroll-collection', getPayrollCollectionList);
 
 // Individual Account Ledger Breakdown & Schedule Row Management
 router.get('/loan/:loanId', getBillingByLoanId); // Injected targeted asset route
+router.post('/loan/:loanId/schedules', createScheduleRow);
+router.put('/loan/:loanId/schedules/reorder', reorderScheduleRows);
 router.put('/schedules/:scheduleId', updateScheduleRow);
 router.delete('/schedules/:scheduleId', deleteScheduleRow);
 

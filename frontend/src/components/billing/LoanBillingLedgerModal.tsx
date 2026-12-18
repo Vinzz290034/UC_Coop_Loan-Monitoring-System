@@ -20,6 +20,8 @@ import {
   Trash2,
   Check,
   ChevronDown,
+  Plus,
+  GripVertical,
 } from 'lucide-react';
 
 interface LoanBillingLedgerModalProps {
@@ -223,6 +225,23 @@ export default function LoanBillingLedgerModal({
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | number | null>(null);
   const [savingId, setSavingId] = useState<string | number | null>(null);
   const [deletingId, setDeletingId] = useState<string | number | null>(null);
+  const [isAddingRow, setIsAddingRow] = useState(false);
+  const [savingNewRow, setSavingNewRow] = useState(false);
+  const [newRowInsertIndex, setNewRowInsertIndex] = useState(0);
+  const [draggingKey, setDraggingKey] = useState<string | number | null>(null);
+  const [dragOverKey, setDragOverKey] = useState<string | number | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
+  const [newRowForm, setNewRowForm] = useState({
+    installment_number: '',
+    due_date: '',
+    date_paid: '',
+    principal_due: '',
+    interest_due: '',
+    principal_paid: '',
+    interest_paid: '',
+    status: 'paid' as 'unpaid' | 'partially_paid' | 'paid',
+  });
   const [editForm, setEditForm] = useState({
     installment_number: '',
     due_date: '',
@@ -269,8 +288,341 @@ export default function LoanBillingLedgerModal({
     return s.split('-')[0];
   };
 
+  const startAddRow = () => {
+    setActionError(null);
+    setEditingRowKey(null);
+    setConfirmDeleteKey(null);
+    const todayStr = new Date().toISOString().slice(0, 10);
+    setNewRowInsertIndex(0);
+    setNewRowForm({
+      installment_number: '1',
+      due_date: todayStr,
+      date_paid: todayStr,
+      principal_due: '0',
+      interest_due: '0',
+      principal_paid: '0',
+      interest_paid: '0',
+      status: 'paid',
+    });
+    setIsAddingRow(true);
+    requestAnimationFrame(() => {
+      bodyScrollRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  };
+
+  const handleCreateRow = async () => {
+    try {
+      setSavingNewRow(true);
+      setActionError(null);
+      await api.post(`/billing/loan/${loanId}/schedules`, {
+        installment_number: parseInt(newRowForm.installment_number, 10),
+        shift_existing: true,
+        due_date: newRowForm.due_date || null,
+        date_paid:
+          newRowForm.status === 'paid' || newRowForm.status === 'partially_paid'
+            ? (newRowForm.date_paid || null)
+            : null,
+        principal_due: parseFloat(newRowForm.principal_due) || 0,
+        interest_due: parseFloat(newRowForm.interest_due) || 0,
+        principal_paid: parseFloat(newRowForm.principal_paid) || 0,
+        interest_paid: parseFloat(newRowForm.interest_paid) || 0,
+        status: newRowForm.status,
+      });
+      setIsAddingRow(false);
+      await fetchLedger();
+      onUpdated?.();
+    } catch (err: any) {
+      setActionError(err.response?.data?.error?.message || 'Failed to add installment entry.');
+    } finally {
+      setSavingNewRow(false);
+    }
+  };
+
+  const handleDropOnIndex = async (targetIdx: number) => {
+    if (draggingKey === null) return;
+    setDragOverKey(null);
+
+    if (draggingKey === '__new_row__') {
+      const clampedIdx = Math.max(0, Math.min(targetIdx, schedules.length));
+      setNewRowInsertIndex(clampedIdx);
+      setNewRowForm((prev) => ({
+        ...prev,
+        installment_number: String(clampedIdx + 1),
+      }));
+      setDraggingKey(null);
+      return;
+    }
+
+    const fromIdx = schedules.findIndex((r) => r.schedule_id === draggingKey);
+    setDraggingKey(null);
+    if (fromIdx === -1 || fromIdx === targetIdx) return;
+
+    const nextSchedules = [...schedules];
+    const [moved] = nextSchedules.splice(fromIdx, 1);
+    nextSchedules.splice(targetIdx, 0, moved);
+    const renumbered = nextSchedules.map((r, i) => ({
+      ...r,
+      installment_number: i + 1,
+    }));
+    setSchedules(renumbered);
+
+    try {
+      setReordering(true);
+      setActionError(null);
+      await api.put(`/billing/loan/${loanId}/schedules/reorder`, {
+        ordered_schedule_ids: renumbered.map((r) => getRawScheduleId(r)),
+      });
+      await fetchLedger();
+      onUpdated?.();
+    } catch (err: any) {
+      setActionError(err.response?.data?.error?.message || 'Failed to reorder installment rows.');
+      await fetchLedger();
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const renderInlineFormRow = (
+    rowKey: string | number,
+    formState: typeof editForm,
+    setFormState: React.Dispatch<React.SetStateAction<typeof editForm>>,
+    onSave: () => void,
+    onCancel: () => void,
+    isSaving: boolean
+  ) => {
+    const pDueNum = parseFloat(formState.principal_due) || 0;
+    const iDueNum = parseFloat(formState.interest_due) || 0;
+    const pPaidNum = parseFloat(formState.principal_paid) || 0;
+    const iPaidNum = parseFloat(formState.interest_paid) || 0;
+    const rowTotalDue = pDueNum + iDueNum;
+    const rowTotalPaid = pPaidNum + iPaidNum;
+    const rowRemaining = Math.max(0, rowTotalDue - rowTotalPaid);
+    const currentPaidPreset: PaidPresetValue =
+      pPaidNum === pDueNum && iPaidNum === iDueNum && (pDueNum > 0 || iDueNum > 0)
+        ? 'match_due'
+        : pPaidNum === pDueNum && iPaidNum === 0 && pDueNum > 0
+        ? 'principal_only'
+        : pPaidNum === 0 && iPaidNum === iDueNum && iDueNum > 0
+        ? 'interest_only'
+        : pPaidNum === 0 && iPaidNum === 0
+        ? 'zero'
+        : 'custom';
+
+    const isNewRow = rowKey === '__new_row__';
+
+    return (
+      <tr
+        key={rowKey}
+        draggable={isNewRow}
+        onDragStart={(e) => {
+          if (!isNewRow) return;
+          setDraggingKey('__new_row__');
+          e.dataTransfer.effectAllowed = 'move';
+        }}
+        onDragEnd={() => {
+          setDraggingKey(null);
+          setDragOverKey(null);
+        }}
+        className={`bg-primary/5 dark:bg-secondary/10 ${
+          draggingKey === rowKey ? 'opacity-60' : ''
+        }`}
+      >
+        <td className="px-2 py-2.5">
+          <div className="flex items-center gap-1">
+            {isNewRow && (
+              <span
+                title="Drag to move this new entry to another row"
+                className="text-primary dark:text-secondary cursor-grab active:cursor-grabbing flex-shrink-0"
+              >
+                <GripVertical className="w-3.5 h-3.5" />
+              </span>
+            )}
+            <input
+              type="number"
+              min={1}
+              value={formState.installment_number}
+              onChange={(e) => setFormState({ ...formState, installment_number: e.target.value })}
+              className="w-11 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+            />
+          </div>
+        </td>
+        <td className="px-2 py-2.5">
+          <input
+            type="date"
+            value={formState.due_date}
+            onChange={(e) => setFormState({ ...formState, due_date: e.target.value })}
+            className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+          />
+        </td>
+        <td className="px-2 py-2.5">
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={formState.principal_due}
+            onChange={(e) => setFormState({ ...formState, principal_due: e.target.value })}
+            className="w-20 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+          />
+        </td>
+        <td className="px-2 py-2.5">
+          <input
+            type="number"
+            step="0.01"
+            min="0"
+            value={formState.interest_due}
+            onChange={(e) => setFormState({ ...formState, interest_due: e.target.value })}
+            className="w-[72px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+          />
+        </td>
+        <td className="px-2 py-2.5 font-mono font-bold whitespace-nowrap">
+          {formatCurrency(rowTotalDue)}
+        </td>
+        <td className="px-2 py-2.5">
+          <div className="flex flex-col gap-1.5">
+            <AnimatedCompactDropdown
+              value={currentPaidPreset}
+              options={PAID_PRESET_OPTIONS}
+              minWidth={128}
+              onChange={(preset) => {
+                if (preset === 'match_due') {
+                  setFormState({
+                    ...formState,
+                    principal_paid: formState.principal_due || '0',
+                    interest_paid: formState.interest_due || '0',
+                  });
+                } else if (preset === 'principal_only') {
+                  setFormState({
+                    ...formState,
+                    principal_paid: formState.principal_due || '0',
+                    interest_paid: '0',
+                  });
+                } else if (preset === 'interest_only') {
+                  setFormState({
+                    ...formState,
+                    principal_paid: '0',
+                    interest_paid: formState.interest_due || '0',
+                  });
+                } else if (preset === 'zero') {
+                  setFormState({
+                    ...formState,
+                    principal_paid: '0',
+                    interest_paid: '0',
+                  });
+                }
+              }}
+            />
+            <div className="flex items-center gap-1">
+              <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
+                <span>P:</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formState.principal_paid}
+                  onChange={(e) => setFormState({ ...formState, principal_paid: e.target.value })}
+                  className="w-[68px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                />
+              </label>
+              <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
+                <span>I:</span>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={formState.interest_paid}
+                  onChange={(e) => setFormState({ ...formState, interest_paid: e.target.value })}
+                  className="w-[62px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                />
+              </label>
+            </div>
+          </div>
+        </td>
+        <td className="px-2 py-2.5 font-mono font-semibold whitespace-nowrap">
+          {formatCurrency(rowRemaining)}
+        </td>
+        <td className="px-2 py-2.5 text-center">
+          <AnimatedCompactDropdown
+            value={formState.status}
+            options={STATUS_OPTIONS}
+            minWidth={124}
+            onChange={(nextStatus) => {
+              const defaultDatePaid =
+                formState.date_paid ||
+                formState.due_date ||
+                new Date().toISOString().slice(0, 10);
+              if (nextStatus === 'paid') {
+                setFormState({
+                  ...formState,
+                  status: nextStatus,
+                  date_paid: defaultDatePaid,
+                  ...(rowTotalPaid === 0
+                    ? {
+                        principal_paid: formState.principal_due || '0',
+                        interest_paid: formState.interest_due || '0',
+                      }
+                    : {}),
+                });
+              } else if (nextStatus === 'unpaid') {
+                setFormState({
+                  ...formState,
+                  status: nextStatus,
+                  date_paid: '',
+                  principal_paid: '0',
+                  interest_paid: '0',
+                });
+              } else {
+                setFormState({
+                  ...formState,
+                  status: nextStatus,
+                  date_paid: defaultDatePaid,
+                });
+              }
+            }}
+          />
+        </td>
+        <td className="px-2 py-2.5 whitespace-nowrap">
+          {formState.status === 'paid' || formState.status === 'partially_paid' ? (
+            <input
+              type="date"
+              value={formState.date_paid}
+              onChange={(e) => setFormState({ ...formState, date_paid: e.target.value })}
+              className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+            />
+          ) : (
+            <span className="font-mono text-[11px] text-neutral-400 italic">—</span>
+          )}
+        </td>
+        <td className="px-2 py-2.5 text-right whitespace-nowrap">
+          <div className="inline-flex items-center gap-1">
+            <button
+              onClick={onSave}
+              disabled={isSaving}
+              title="Save entry"
+              className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              {isSaving ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+            </button>
+            <button
+              onClick={onCancel}
+              disabled={isSaving}
+              title="Cancel"
+              className="p-1.5 rounded-lg bg-neutral/10 text-neutral-500 hover:bg-neutral/20 transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </td>
+      </tr>
+    );
+  };
+
   const startEditRow = (row: ScheduleRow) => {
     setActionError(null);
+    setIsAddingRow(false);
     setConfirmDeleteKey(null);
     setEditingRowKey(row.schedule_id);
     setEditForm({
@@ -439,7 +791,7 @@ export default function LoanBillingLedgerModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-6">
+        <div ref={bodyScrollRef} className="flex-1 overflow-y-auto p-6 space-y-6">
           {loading ? (
             <div className="flex flex-col items-center justify-center py-24 space-y-3">
               <Loader2 className="w-10 h-10 text-primary dark:text-secondary animate-spin" />
@@ -561,244 +913,97 @@ export default function LoanBillingLedgerModal({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant/30 font-body text-xs text-on-surface dark:text-white/95">
-                      {schedules.length === 0 ? (
+                      {schedules.length === 0 && !isAddingRow ? (
                         <tr>
                           <td colSpan={10} className="px-4 py-8 text-center text-neutral-500 text-xs italic">
                             No installment records found for this contract.
                           </td>
                         </tr>
+                      ) : schedules.length === 0 && isAddingRow ? (
+                        renderInlineFormRow(
+                          '__new_row__',
+                          newRowForm,
+                          setNewRowForm,
+                          handleCreateRow,
+                          () => setIsAddingRow(false),
+                          savingNewRow
+                        )
                       ) : (
-                        schedules.map((row, idx) => {
-                          const prevRow = idx > 0 ? schedules[idx - 1] : null;
-                          const isSameMonthAsPrev =
-                            Boolean(
-                              prevRow?.due_date &&
-                              row?.due_date &&
-                              new Date(row.due_date).getMonth() === new Date(prevRow.due_date).getMonth() &&
-                              new Date(row.due_date).getFullYear() === new Date(prevRow.due_date).getFullYear()
-                            );
-                          const isAdvanceCutoff = isSameMonthAsPrev && (parseFloat(row.interest_due) === 0 || !!row.date_paid);
-                          const isEditing = editingRowKey === row.schedule_id;
-                          const isConfirmingDelete = confirmDeleteKey === row.schedule_id;
-                          const editTotalDue = (parseFloat(editForm.principal_due) || 0) + (parseFloat(editForm.interest_due) || 0);
-                          const editTotalPaid = (parseFloat(editForm.principal_paid) || 0) + (parseFloat(editForm.interest_paid) || 0);
-                          const editRemaining = Math.max(0, editTotalDue - editTotalPaid);
+                        <>
+                          {schedules.map((row, idx) => {
+                            const prevRow = idx > 0 ? schedules[idx - 1] : null;
+                            const isSameMonthAsPrev =
+                              Boolean(
+                                prevRow?.due_date &&
+                                row?.due_date &&
+                                new Date(row.due_date).getMonth() === new Date(prevRow.due_date).getMonth() &&
+                                new Date(row.due_date).getFullYear() === new Date(prevRow.due_date).getFullYear()
+                              );
+                            const isAdvanceCutoff = isSameMonthAsPrev && (parseFloat(row.interest_due) === 0 || !!row.date_paid);
+                            const isEditing = editingRowKey === row.schedule_id;
+                            const isConfirmingDelete = confirmDeleteKey === row.schedule_id;
+                            const isDropTarget = dragOverKey === row.schedule_id && draggingKey !== row.schedule_id;
 
-                          if (isEditing) {
-                            const pDueNum = parseFloat(editForm.principal_due) || 0;
-                            const iDueNum = parseFloat(editForm.interest_due) || 0;
-                            const pPaidNum = parseFloat(editForm.principal_paid) || 0;
-                            const iPaidNum = parseFloat(editForm.interest_paid) || 0;
-                            const currentPaidPreset: PaidPresetValue =
-                              pPaidNum === pDueNum && iPaidNum === iDueNum && (pDueNum > 0 || iDueNum > 0)
-                                ? 'match_due'
-                                : pPaidNum === pDueNum && iPaidNum === 0 && pDueNum > 0
-                                ? 'principal_only'
-                                : pPaidNum === 0 && iPaidNum === iDueNum && iDueNum > 0
-                                ? 'interest_only'
-                                : pPaidNum === 0 && iPaidNum === 0
-                                ? 'zero'
-                                : 'custom';
-
-                            return (
-                              <tr key={row.schedule_id} className="bg-primary/5 dark:bg-secondary/10">
-                                <td className="px-2 py-2.5">
-                                  <input
-                                    type="number"
-                                    min={1}
-                                    value={editForm.installment_number}
-                                    onChange={(e) => setEditForm({ ...editForm, installment_number: e.target.value })}
-                                    className="w-11 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
-                                  />
-                                </td>
-                                <td className="px-2 py-2.5">
-                                  <input
-                                    type="date"
-                                    value={editForm.due_date}
-                                    onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
-                                    className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                  />
-                                </td>
-                                <td className="px-2 py-2.5">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={editForm.principal_due}
-                                    onChange={(e) => setEditForm({ ...editForm, principal_due: e.target.value })}
-                                    className="w-20 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
-                                  />
-                                </td>
-                                <td className="px-2 py-2.5">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={editForm.interest_due}
-                                    onChange={(e) => setEditForm({ ...editForm, interest_due: e.target.value })}
-                                    className="w-[72px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
-                                  />
-                                </td>
-                                <td className="px-2 py-2.5 font-mono font-bold whitespace-nowrap">
-                                  {formatCurrency(editTotalDue)}
-                                </td>
-                                <td className="px-2 py-2.5">
-                                  <div className="flex flex-col gap-1.5">
-                                    <AnimatedCompactDropdown
-                                      value={currentPaidPreset}
-                                      options={PAID_PRESET_OPTIONS}
-                                      minWidth={128}
-                                      onChange={(preset) => {
-                                        if (preset === 'match_due') {
-                                          setEditForm({
-                                            ...editForm,
-                                            principal_paid: editForm.principal_due || '0',
-                                            interest_paid: editForm.interest_due || '0',
-                                          });
-                                        } else if (preset === 'principal_only') {
-                                          setEditForm({
-                                            ...editForm,
-                                            principal_paid: editForm.principal_due || '0',
-                                            interest_paid: '0',
-                                          });
-                                        } else if (preset === 'interest_only') {
-                                          setEditForm({
-                                            ...editForm,
-                                            principal_paid: '0',
-                                            interest_paid: editForm.interest_due || '0',
-                                          });
-                                        } else if (preset === 'zero') {
-                                          setEditForm({
-                                            ...editForm,
-                                            principal_paid: '0',
-                                            interest_paid: '0',
-                                          });
-                                        }
-                                      }}
-                                    />
-                                    <div className="flex items-center gap-1">
-                                      <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
-                                        <span>P:</span>
-                                        <input
-                                          type="number"
-                                          step="0.01"
-                                          min="0"
-                                          value={editForm.principal_paid}
-                                          onChange={(e) => setEditForm({ ...editForm, principal_paid: e.target.value })}
-                                          className="w-[68px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                        />
-                                      </label>
-                                      <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
-                                        <span>I:</span>
-                                        <input
-                                          type="number"
-                                          step="0.01"
-                                          min="0"
-                                          value={editForm.interest_paid}
-                                          onChange={(e) => setEditForm({ ...editForm, interest_paid: e.target.value })}
-                                          className="w-[62px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                        />
-                                      </label>
-                                    </div>
+                            const rowNode = isEditing ? (
+                              renderInlineFormRow(
+                                row.schedule_id,
+                                editForm,
+                                setEditForm,
+                                () => handleSaveRow(row),
+                                () => setEditingRowKey(null),
+                                savingId === row.schedule_id
+                              )
+                            ) : (
+                              <tr
+                                key={row.schedule_id}
+                                draggable={!reordering}
+                                onDragStart={(e) => {
+                                  setDraggingKey(row.schedule_id);
+                                  e.dataTransfer.effectAllowed = 'move';
+                                }}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  e.dataTransfer.dropEffect = 'move';
+                                  if (dragOverKey !== row.schedule_id) {
+                                    setDragOverKey(row.schedule_id);
+                                  }
+                                }}
+                                onDragLeave={() => {
+                                  if (dragOverKey === row.schedule_id) {
+                                    setDragOverKey(null);
+                                  }
+                                }}
+                                onDrop={(e) => {
+                                  e.preventDefault();
+                                  handleDropOnIndex(idx);
+                                }}
+                                onDragEnd={() => {
+                                  setDraggingKey(null);
+                                  setDragOverKey(null);
+                                }}
+                                className={`hover:bg-neutral/5 dark:hover:bg-white/5 transition-colors ${
+                                  draggingKey === row.schedule_id ? 'opacity-50' : ''
+                                } ${
+                                  isDropTarget ? 'ring-2 ring-inset ring-primary dark:ring-secondary bg-primary/5 dark:bg-secondary/10' : ''
+                                } ${
+                                  row.days_overdue > 0 && row.installment_status !== 'paid'
+                                    ? 'bg-red-50/60 dark:bg-red-950/20'
+                                    : row.is_sub_row
+                                    ? 'bg-neutral/5 dark:bg-white/2'
+                                    : ''
+                                }`}
+                              >
+                                <td className="px-2.5 py-3 font-mono font-bold text-neutral-500">
+                                  <div className="flex items-center gap-1">
+                                    <span
+                                      title="Drag to reorder"
+                                      className="text-neutral-400 hover:text-primary dark:hover:text-secondary cursor-grab active:cursor-grabbing flex-shrink-0"
+                                    >
+                                      <GripVertical className="w-3.5 h-3.5" />
+                                    </span>
+                                    <span>{row.installment_number}</span>
                                   </div>
                                 </td>
-                                <td className="px-2 py-2.5 font-mono font-semibold whitespace-nowrap">
-                                  {formatCurrency(editRemaining)}
-                                </td>
-                                <td className="px-2 py-2.5 text-center">
-                                  <AnimatedCompactDropdown
-                                    value={editForm.status}
-                                    options={STATUS_OPTIONS}
-                                    minWidth={124}
-                                    onChange={(nextStatus) => {
-                                      const defaultDatePaid =
-                                        editForm.date_paid ||
-                                        editForm.due_date ||
-                                        new Date().toISOString().slice(0, 10);
-                                      if (nextStatus === 'paid') {
-                                        setEditForm({
-                                          ...editForm,
-                                          status: nextStatus,
-                                          date_paid: defaultDatePaid,
-                                          ...(editTotalPaid === 0
-                                            ? {
-                                                principal_paid: editForm.principal_due || '0',
-                                                interest_paid: editForm.interest_due || '0',
-                                              }
-                                            : {}),
-                                        });
-                                      } else if (nextStatus === 'unpaid') {
-                                        setEditForm({
-                                          ...editForm,
-                                          status: nextStatus,
-                                          date_paid: '',
-                                          principal_paid: '0',
-                                          interest_paid: '0',
-                                        });
-                                      } else {
-                                        setEditForm({
-                                          ...editForm,
-                                          status: nextStatus,
-                                          date_paid: defaultDatePaid,
-                                        });
-                                      }
-                                    }}
-                                  />
-                                </td>
-                                <td className="px-2 py-2.5 whitespace-nowrap">
-                                  {editForm.status === 'paid' || editForm.status === 'partially_paid' ? (
-                                    <input
-                                      type="date"
-                                      value={editForm.date_paid}
-                                      onChange={(e) => setEditForm({ ...editForm, date_paid: e.target.value })}
-                                      className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                    />
-                                  ) : (
-                                    <span className="font-mono text-[11px] text-neutral-400 italic">—</span>
-                                  )}
-                                </td>
-                                <td className="px-2 py-2.5 text-right whitespace-nowrap">
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      onClick={() => handleSaveRow(row)}
-                                      disabled={savingId === row.schedule_id}
-                                      title="Save changes"
-                                      className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors cursor-pointer disabled:opacity-50"
-                                    >
-                                      {savingId === row.schedule_id ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <Check className="w-3.5 h-3.5" />
-                                      )}
-                                    </button>
-                                    <button
-                                      onClick={() => setEditingRowKey(null)}
-                                      disabled={savingId === row.schedule_id}
-                                      title="Cancel"
-                                      className="p-1.5 rounded-lg bg-neutral/10 text-neutral-500 hover:bg-neutral/20 transition-colors cursor-pointer"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                </td>
-                              </tr>
-                            );
-                          }
-
-                          return (
-                            <tr
-                              key={row.schedule_id}
-                              className={`hover:bg-neutral/5 dark:hover:bg-white/5 transition-colors ${
-                                row.days_overdue > 0 && row.installment_status !== 'paid'
-                                  ? 'bg-red-50/60 dark:bg-red-950/20'
-                                  : row.is_sub_row
-                                  ? 'bg-neutral/5 dark:bg-white/2'
-                                  : ''
-                              }`}
-                            >
-                              <td className="px-2.5 py-3 font-mono font-bold text-neutral-500">
-                                {row.installment_number}
-                              </td>
                               <td className="px-2.5 py-3 font-mono text-[11px] whitespace-nowrap text-neutral-600 dark:text-neutral-300">
                                 {row.is_sub_row || !row.due_date ? (
                                   <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
@@ -920,8 +1125,35 @@ export default function LoanBillingLedgerModal({
                               )}
                             </td>
                           </tr>
-                        );
-                      })
+                            );
+
+                            return (
+                              <React.Fragment key={row.schedule_id}>
+                                {isAddingRow &&
+                                  newRowInsertIndex === idx &&
+                                  renderInlineFormRow(
+                                    '__new_row__',
+                                    newRowForm,
+                                    setNewRowForm,
+                                    handleCreateRow,
+                                    () => setIsAddingRow(false),
+                                    savingNewRow
+                                  )}
+                                {rowNode}
+                              </React.Fragment>
+                            );
+                          })}
+                          {isAddingRow &&
+                            newRowInsertIndex >= schedules.length &&
+                            renderInlineFormRow(
+                              '__new_row__',
+                              newRowForm,
+                              setNewRowForm,
+                              handleCreateRow,
+                              () => setIsAddingRow(false),
+                              savingNewRow
+                            )}
+                        </>
                       )}
                     </tbody>
                   </table>
@@ -938,12 +1170,23 @@ export default function LoanBillingLedgerModal({
               ? `${schedules.length} installment ${schedules.length === 1 ? 'record' : 'records'}`
               : 'Billing ledger overview'}
           </span>
-          <button
-            onClick={onClose}
-            className="px-6 py-2.5 bg-primary dark:bg-secondary text-white dark:text-neutral-950 rounded-full text-xs font-bold hover:shadow-lg transition-all active:scale-95 cursor-pointer"
-          >
-            Close Ledger
-          </button>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={startAddRow}
+              disabled={loading || savingNewRow}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-full border border-primary/40 dark:border-secondary/40 text-primary dark:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 text-xs font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Entry</span>
+            </button>
+            <button
+              onClick={onClose}
+              className="px-6 py-2.5 bg-primary dark:bg-secondary text-white dark:text-neutral-950 rounded-full text-xs font-bold hover:shadow-lg transition-all active:scale-95 cursor-pointer"
+            >
+              Close Ledger
+            </button>
+          </div>
         </div>
       </div>
     </div>,

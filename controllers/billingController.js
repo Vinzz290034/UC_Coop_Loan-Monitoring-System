@@ -709,6 +709,179 @@ export const updateScheduleRow = async (req, res, next) => {
   }
 };
 
+// @desc    Create a new repayment schedule row for a loan
+// @route   POST /api/billing/loan/:loanId/schedules
+// @access  Protected (Admin, Staff, Manager)
+export const createScheduleRow = async (req, res, next) => {
+  try {
+    await ensureScheduleDatePaidColumn();
+    const loanId = String(req.params.loanId || '').trim();
+    if (!isValidRecordId(loanId)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid loan ID.' } });
+    }
+
+    const loanRes = await query('SELECT id FROM loans WHERE id = $1', [loanId]);
+    if (loanRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Loan not found.' } });
+    }
+
+    let installmentNumber = req.body.installment_number !== undefined && req.body.installment_number !== ''
+      ? parseInt(req.body.installment_number, 10)
+      : NaN;
+
+    const shiftExisting = Boolean(req.body.shift_existing);
+
+    if (!Number.isFinite(installmentNumber) || installmentNumber < 1) {
+      const maxRes = await query(
+        'SELECT COALESCE(MAX(installment_number), 0)::int AS max_num FROM repayment_schedules WHERE loan_id = $1',
+        [loanId]
+      );
+      installmentNumber = (maxRes.rows[0]?.max_num || 0) + 1;
+    } else {
+      const dupRes = await query(
+        'SELECT id FROM repayment_schedules WHERE loan_id = $1 AND installment_number = $2',
+        [loanId, installmentNumber]
+      );
+      if (dupRes.rows.length > 0) {
+        if (shiftExisting) {
+          // Safely shift existing rows >= installmentNumber up by 1 without colliding on UNIQUE(loan_id, installment_number)
+          await query(
+            `UPDATE repayment_schedules
+             SET installment_number = installment_number + 100001
+             WHERE loan_id = $1 AND installment_number >= $2`,
+            [loanId, installmentNumber]
+          );
+          await query(
+            `UPDATE repayment_schedules
+             SET installment_number = installment_number - 100000
+             WHERE loan_id = $1 AND installment_number >= 100000`,
+            [loanId]
+          );
+        } else {
+          return res.status(400).json({
+            success: false,
+            error: { message: `Installment #${installmentNumber} already exists for this loan.` }
+          });
+        }
+      }
+    }
+
+    const dueDate = req.body.due_date || null;
+    const principalDue = Math.max(0, parseFloat(req.body.principal_due) || 0);
+    const interestDue = Math.max(0, parseFloat(req.body.interest_due) || 0);
+    const totalDue = Number((principalDue + interestDue).toFixed(2));
+    const principalPaid = Math.max(0, parseFloat(req.body.principal_paid) || 0);
+    const interestPaid = Math.max(0, parseFloat(req.body.interest_paid) || 0);
+
+    const allowedStatuses = new Set(['unpaid', 'partially_paid', 'paid']);
+    let nextStatus = req.body.status && allowedStatuses.has(req.body.status)
+      ? req.body.status
+      : null;
+
+    if (!nextStatus) {
+      const totalPaid = principalPaid + interestPaid;
+      if (totalDue > 0 && totalPaid >= totalDue - 0.01) {
+        nextStatus = 'paid';
+      } else if (totalPaid > 0) {
+        nextStatus = 'partially_paid';
+      } else {
+        nextStatus = 'unpaid';
+      }
+    }
+
+    const datePaid = (nextStatus === 'paid' || nextStatus === 'partially_paid')
+      ? (req.body.date_paid || dueDate || new Date().toISOString().slice(0, 10))
+      : null;
+
+    const insertRes = await query(
+      `INSERT INTO repayment_schedules
+         (loan_id, installment_number, due_date, principal_due, interest_due, total_due, principal_paid, interest_paid, status, date_paid)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+       RETURNING *`,
+      [
+        loanId,
+        installmentNumber,
+        dueDate,
+        principalDue.toFixed(2),
+        interestDue.toFixed(2),
+        totalDue.toFixed(2),
+        principalPaid.toFixed(2),
+        interestPaid.toFixed(2),
+        nextStatus,
+        datePaid
+      ]
+    );
+
+    await syncLoanStatusFromSchedules(loanId);
+
+    res.status(201).json({
+      success: true,
+      data: insertRes.rows[0]
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Reorder repayment schedule rows for a loan (updates installment_number sequentially)
+// @route   PUT /api/billing/loan/:loanId/schedules/reorder
+// @access  Protected (Admin, Staff, Manager)
+export const reorderScheduleRows = async (req, res, next) => {
+  try {
+    const loanId = String(req.params.loanId || '').trim();
+    if (!isValidRecordId(loanId)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid loan ID.' } });
+    }
+
+    const rawIds = Array.isArray(req.body.ordered_schedule_ids) ? req.body.ordered_schedule_ids : [];
+    const seen = new Set();
+    const orderedIds = [];
+    for (const id of rawIds) {
+      const cleanId = String(id || '').trim();
+      if (isValidRecordId(cleanId) && !seen.has(cleanId)) {
+        seen.add(cleanId);
+        orderedIds.push(cleanId);
+      }
+    }
+
+    if (orderedIds.length === 0) {
+      return res.status(400).json({ success: false, error: { message: 'No schedule IDs provided for reordering.' } });
+    }
+
+    // Move all schedules for this loan into a safe temporary range (+100000) to avoid UNIQUE(loan_id, installment_number) conflicts
+    await query(
+      'UPDATE repayment_schedules SET installment_number = installment_number + 100000 WHERE loan_id = $1',
+      [loanId]
+    );
+
+    let nextNum = 1;
+    for (const id of orderedIds) {
+      const upd = await query(
+        'UPDATE repayment_schedules SET installment_number = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2 AND loan_id = $3',
+        [nextNum, id, loanId]
+      );
+      if (upd.rowCount > 0) nextNum += 1;
+    }
+
+    // Re-number any remaining rows that weren't in orderedIds (if any)
+    const remainingRes = await query(
+      'SELECT id FROM repayment_schedules WHERE loan_id = $1 AND installment_number >= 100000 ORDER BY installment_number ASC',
+      [loanId]
+    );
+    for (const rem of remainingRes.rows) {
+      await query(
+        'UPDATE repayment_schedules SET installment_number = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2',
+        [nextNum, rem.id]
+      );
+      nextNum += 1;
+    }
+
+    res.status(200).json({ success: true, message: 'Installment order updated.' });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // @desc    Delete an individual repayment schedule row
 // @route   DELETE /api/billing/schedules/:scheduleId
 // @access  Protected (Admin, Staff, Manager)
