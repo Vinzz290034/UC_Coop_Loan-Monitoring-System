@@ -32,6 +32,7 @@ import {
   createManualJournalEntry,
   deleteManualJournalEntry
 } from '../controllers/reportController.js';
+import { exportDatabaseBackup } from '../controllers/backupController.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
 
 import path from 'path';
@@ -96,5 +97,8 @@ router.post('/trial-balance/import', importTrialBalanceOpeningBalances);
 router.delete('/trial-balance/import', clearImportedOpeningBalances);
 router.post('/journal-entries', createManualJournalEntry);
 router.delete('/journal-entries/:id', deleteManualJournalEntry);
+
+// Admin-only full database off-site backup export (JSON / SQL)
+router.get('/database-backup', restrictTo('admin'), exportDatabaseBackup);
 
 export default router;

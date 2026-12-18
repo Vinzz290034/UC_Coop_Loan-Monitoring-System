@@ -32,6 +32,8 @@ import {
   AlertTriangle,
   Loader2,
   CheckCircle2,
+  Database,
+  Download,
 } from 'lucide-react';
 
 const TIMEOUT_OPTIONS = [
@@ -62,6 +64,49 @@ export default function SettingsPage() {
   const [loadingCalamity, setLoadingCalamity] = useState(false);
   const [savingCalamity, setSavingCalamity] = useState(false);
   const [calamityMsg, setCalamityMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  // Admin Database Backup state
+  const [downloadingBackup, setDownloadingBackup] = useState<'json' | 'sql' | null>(null);
+  const [backupMsg, setBackupMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const handleDownloadBackup = async (format: 'json' | 'sql') => {
+    try {
+      setDownloadingBackup(format);
+      setBackupMsg(null);
+      const res = await api.get('/reports/database-backup', {
+        params: { format },
+        responseType: 'blob',
+      });
+      const disposition = res.headers?.['content-disposition'] || '';
+      const match = disposition.match(/filename="?([^"]+)"?/i);
+      const stamp = new Date().toISOString().slice(0, 10);
+      const filename = match ? match[1] : `uc-coop-backup-${stamp}.${format}`;
+
+      const blob = new Blob([res.data], {
+        type: format === 'sql' ? 'application/sql' : 'application/json',
+      });
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+
+      setBackupMsg({
+        type: 'success',
+        text: `Downloaded ${filename} successfully. Store it in a secure off-site location.`,
+      });
+    } catch (err: any) {
+      setBackupMsg({
+        type: 'error',
+        text: err?.response?.data?.error?.message || 'Failed to export database backup.',
+      });
+    } finally {
+      setDownloadingBackup(null);
+    }
+  };
 
   const isAdmin = user?.role === 'admin';
   const isAdminOrManager = user?.role === 'admin' || user?.role === 'staff';
@@ -218,14 +263,12 @@ export default function SettingsPage() {
             </div>
             <button
               onClick={() => saveNotifPrefs(!emailNotifications, inAppNotifications)}
-              className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer ${
-                emailNotifications ? 'bg-primary dark:bg-secondary' : 'bg-neutral-300 dark:bg-neutral-600'
-              }`}
+              className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer ${emailNotifications ? 'bg-primary dark:bg-secondary' : 'bg-neutral-300 dark:bg-neutral-600'
+                }`}
             >
               <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                  emailNotifications ? 'translate-x-5' : 'translate-x-0'
-                }`}
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${emailNotifications ? 'translate-x-5' : 'translate-x-0'
+                  }`}
               />
             </button>
           </div>
@@ -243,14 +286,12 @@ export default function SettingsPage() {
             </div>
             <button
               onClick={() => saveNotifPrefs(emailNotifications, !inAppNotifications)}
-              className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer ${
-                inAppNotifications ? 'bg-primary dark:bg-secondary' : 'bg-neutral-300 dark:bg-neutral-600'
-              }`}
+              className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer ${inAppNotifications ? 'bg-primary dark:bg-secondary' : 'bg-neutral-300 dark:bg-neutral-600'
+                }`}
             >
               <span
-                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                  inAppNotifications ? 'translate-x-5' : 'translate-x-0'
-                }`}
+                className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${inAppNotifications ? 'translate-x-5' : 'translate-x-0'
+                  }`}
               />
             </button>
           </div>
@@ -457,11 +498,10 @@ export default function SettingsPage() {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <h4 className="text-xs font-bold text-on-surface dark:text-white">State of Calamity Declaration</h4>
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold font-mono uppercase tracking-wider ${
-                        isCalamityDeclared
+                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold font-mono uppercase tracking-wider ${isCalamityDeclared
                           ? 'bg-amber-500 text-white animate-pulse'
                           : 'bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400'
-                      }`}>
+                        }`}>
                         {loadingCalamity ? 'Checking...' : isCalamityDeclared ? 'ACTIVE / DECLARED' : 'INACTIVE'}
                       </span>
                     </div>
@@ -475,9 +515,8 @@ export default function SettingsPage() {
                   type="button"
                   disabled={savingCalamity || loadingCalamity}
                   onClick={() => handleToggleCalamity(!isCalamityDeclared)}
-                  className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50 flex-shrink-0 ${
-                    isCalamityDeclared ? 'bg-amber-600 dark:bg-amber-500' : 'bg-neutral-300 dark:bg-neutral-600'
-                  }`}
+                  className={`relative w-11 h-6 rounded-full transition-colors duration-200 cursor-pointer disabled:opacity-50 flex-shrink-0 ${isCalamityDeclared ? 'bg-amber-600 dark:bg-amber-500' : 'bg-neutral-300 dark:bg-neutral-600'
+                    }`}
                   title={isCalamityDeclared ? 'Deactivate State of Calamity' : 'Declare State of Calamity'}
                 >
                   {savingCalamity ? (
@@ -486,20 +525,18 @@ export default function SettingsPage() {
                     </span>
                   ) : (
                     <span
-                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${
-                        isCalamityDeclared ? 'translate-x-5' : 'translate-x-0'
-                      }`}
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform duration-200 ${isCalamityDeclared ? 'translate-x-5' : 'translate-x-0'
+                        }`}
                     />
                   )}
                 </button>
               </div>
 
               {calamityMsg && (
-                <div className={`p-2.5 rounded-lg text-xs font-medium flex items-center gap-2 ${
-                  calamityMsg.type === 'success'
+                <div className={`p-2.5 rounded-lg text-xs font-medium flex items-center gap-2 ${calamityMsg.type === 'success'
                     ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
                     : 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30'
-                }`}>
+                  }`}>
                   {calamityMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 flex-shrink-0" />}
                   <span>{calamityMsg.text}</span>
                 </div>
@@ -521,6 +558,62 @@ export default function SettingsPage() {
                 </div>
                 <ChevronRight className="w-4 h-4 text-neutral-400" />
               </button>
+            )}
+
+            {isAdmin && (
+              <div className="p-4 rounded-xl bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <Database className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h4 className="text-xs font-bold text-on-surface dark:text-white">Database Backup (Off-Site Export)</h4>
+                      <p className="text-[10px] text-neutral-500 dark:text-neutral-400 mt-1">
+                        Download a complete snapshot of all database tables (JSON or SQL) for disaster recovery and off-site safekeeping.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0">
+                    <button
+                      type="button"
+                      disabled={downloadingBackup !== null}
+                      onClick={() => handleDownloadBackup('json')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary dark:bg-secondary text-white dark:text-neutral-950 text-[11px] font-bold hover:opacity-90 transition-opacity cursor-pointer disabled:opacity-50"
+                    >
+                      {downloadingBackup === 'json' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>JSON Backup</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloadingBackup !== null}
+                      onClick={() => handleDownloadBackup('sql')}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 text-on-surface dark:text-white text-[11px] font-bold hover:bg-neutral-50 dark:hover:bg-neutral-700 transition-colors cursor-pointer disabled:opacity-50"
+                    >
+                      {downloadingBackup === 'sql' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      <span>SQL Backup</span>
+                    </button>
+                  </div>
+                </div>
+
+                {backupMsg && (
+                  <div className={`p-2.5 rounded-lg text-xs font-medium flex items-center gap-2 ${backupMsg.type === 'success'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                      : 'bg-red-500/10 text-red-700 dark:text-red-300 border border-red-500/30'
+                    }`}>
+                    {backupMsg.type === 'success' ? <CheckCircle2 className="w-4 h-4 flex-shrink-0" /> : <AlertTriangle className="w-4 h-4 flex-shrink-0" />}
+                    <span>{backupMsg.text}</span>
+                  </div>
+                )}
+              </div>
             )}
 
             {isAdmin && (
@@ -577,4 +670,4 @@ export default function SettingsPage() {
     </div>
   );
 }
-
+

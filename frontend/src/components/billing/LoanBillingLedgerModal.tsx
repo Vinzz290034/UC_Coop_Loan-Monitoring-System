@@ -54,19 +54,33 @@ const STATUS_OPTIONS: Array<{ value: 'unpaid' | 'partially_paid' | 'paid'; label
   { value: 'paid', label: 'Paid' },
 ];
 
-function AnimatedStatusDropdown({
+type PaidPresetValue = 'custom' | 'match_due' | 'principal_only' | 'interest_only' | 'zero';
+
+const PAID_PRESET_OPTIONS: Array<{ value: PaidPresetValue; label: string }> = [
+  { value: 'match_due', label: 'Same as Due (P + I)' },
+  { value: 'principal_only', label: 'Principal Due Only' },
+  { value: 'interest_only', label: 'Interest Due Only' },
+  { value: 'zero', label: 'Zero (₱0.00)' },
+  { value: 'custom', label: 'Custom Input' },
+];
+
+function AnimatedCompactDropdown<T extends string>({
   value,
+  options,
   onChange,
+  minWidth = 136,
 }: {
-  value: 'unpaid' | 'partially_paid' | 'paid';
-  onChange: (nextStatus: 'unpaid' | 'partially_paid' | 'paid') => void;
+  value: T;
+  options: Array<{ value: T; label: string }>;
+  onChange: (nextValue: T) => void;
+  minWidth?: number;
 }) {
   const [open, setOpen] = useState(false);
   const [menuVisible, setMenuVisible] = useState(false);
   const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({
     top: 0,
     left: 0,
-    width: 140,
+    width: minWidth,
   });
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -77,7 +91,7 @@ function AnimatedStatusDropdown({
     setCoords({
       top: rect.bottom + 4,
       left: rect.left,
-      width: Math.max(rect.width, 148),
+      width: Math.max(rect.width, minWidth + 12),
     });
   };
 
@@ -85,7 +99,12 @@ function AnimatedStatusDropdown({
     if (open) {
       updatePosition();
       const raf = requestAnimationFrame(() => setMenuVisible(true));
-      const handleScrollOrResize = () => updatePosition();
+      const handleResize = () => updatePosition();
+      const handleScroll = (e: Event) => {
+        if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+        setMenuVisible(false);
+        setOpen(false);
+      };
       const handleClickOutside = (e: MouseEvent) => {
         const target = e.target as Node;
         if (
@@ -98,13 +117,13 @@ function AnimatedStatusDropdown({
           setTimeout(() => setOpen(false), 150);
         }
       };
-      window.addEventListener('scroll', handleScrollOrResize, true);
-      window.addEventListener('resize', handleScrollOrResize);
+      window.addEventListener('scroll', handleScroll, true);
+      window.addEventListener('resize', handleResize);
       document.addEventListener('mousedown', handleClickOutside);
       return () => {
         cancelAnimationFrame(raf);
-        window.removeEventListener('scroll', handleScrollOrResize, true);
-        window.removeEventListener('resize', handleScrollOrResize);
+        window.removeEventListener('scroll', handleScroll, true);
+        window.removeEventListener('resize', handleResize);
         document.removeEventListener('mousedown', handleClickOutside);
       };
     } else {
@@ -122,7 +141,7 @@ function AnimatedStatusDropdown({
     }
   };
 
-  const selectedLabel = STATUS_OPTIONS.find((opt) => opt.value === value)?.label || 'Unpaid / Pending';
+  const selectedLabel = options.find((opt) => opt.value === value)?.label || options[0]?.label || '';
 
   return (
     <div className="relative inline-block text-left">
@@ -130,11 +149,12 @@ function AnimatedStatusDropdown({
         ref={buttonRef}
         type="button"
         onClick={toggleOpen}
-        className="inline-flex items-center justify-between gap-1.5 min-w-[136px] px-2.5 py-1 rounded-full border border-outline-variant/70 bg-surface text-[11px] font-semibold text-on-surface dark:text-white hover:border-primary/60 dark:hover:border-secondary/60 focus:outline-none focus:ring-2 focus:ring-primary/25 dark:focus:ring-secondary/25 transition-all cursor-pointer"
+        style={{ minWidth }}
+        className="inline-flex items-center justify-between gap-1.5 px-2.5 py-1 rounded-full border border-outline-variant/70 bg-surface text-[11px] font-semibold text-on-surface dark:text-white hover:border-primary/60 dark:hover:border-secondary/60 focus:outline-none focus:ring-2 focus:ring-primary/25 dark:focus:ring-secondary/25 transition-all cursor-pointer"
       >
-        <span>{selectedLabel}</span>
+        <span className="truncate">{selectedLabel}</span>
         <ChevronDown
-          className={`w-3.5 h-3.5 text-primary dark:text-secondary transition-transform duration-200 ${
+          className={`w-3.5 h-3.5 text-primary dark:text-secondary flex-shrink-0 transition-transform duration-200 ${
             open && menuVisible ? 'rotate-180' : 'rotate-0'
           }`}
         />
@@ -157,7 +177,7 @@ function AnimatedStatusDropdown({
                 : 'opacity-0 scale-95 -translate-y-1 pointer-events-none'
             }`}
           >
-            {STATUS_OPTIONS.map((opt) => {
+            {options.map((opt) => {
               const isSelected = opt.value === value;
               return (
                 <button
@@ -206,6 +226,7 @@ export default function LoanBillingLedgerModal({
   const [editForm, setEditForm] = useState({
     installment_number: '',
     due_date: '',
+    date_paid: '',
     principal_due: '',
     interest_due: '',
     principal_paid: '',
@@ -255,6 +276,7 @@ export default function LoanBillingLedgerModal({
     setEditForm({
       installment_number: String(row.installment_number ?? ''),
       due_date: row.due_date ? String(row.due_date).slice(0, 10) : '',
+      date_paid: row.date_paid ? String(row.date_paid).slice(0, 10) : '',
       principal_due: String(parseFloat(row.principal_due || '0')),
       interest_due: String(parseFloat(row.interest_due || '0')),
       principal_paid: String(parseFloat(row.principal_paid || '0')),
@@ -276,6 +298,10 @@ export default function LoanBillingLedgerModal({
       await api.put(`/billing/schedules/${rawId}`, {
         installment_number: parseInt(editForm.installment_number, 10),
         due_date: editForm.due_date || null,
+        date_paid:
+          editForm.status === 'paid' || editForm.status === 'partially_paid'
+            ? (editForm.date_paid || null)
+            : null,
         principal_due: parseFloat(editForm.principal_due) || 0,
         interest_due: parseFloat(editForm.interest_due) || 0,
         principal_paid: parseFloat(editForm.principal_paid) || 0,
@@ -371,7 +397,7 @@ export default function LoanBillingLedgerModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="bg-white dark:bg-surface-container-low border border-outline-variant/70 rounded-3xl w-full max-w-5xl md:max-w-6xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[90vh]"
+        className="bg-white dark:bg-surface-container-low border border-outline-variant/70 rounded-3xl w-full max-w-7xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[90vh]"
       >
         {/* Header */}
         <div className="px-6 py-5 border-b border-outline-variant/40 flex justify-between items-center bg-surface-container-low dark:bg-surface-container-high/40 flex-shrink-0">
@@ -502,34 +528,34 @@ export default function LoanBillingLedgerModal({
                   <table className="w-full text-left border-collapse">
                     <thead>
                       <tr className="bg-surface-container-low dark:bg-surface-container-high/60 border-b border-outline-variant/45">
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
                           #
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Due Date
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
-                          Date Paid
-                        </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Principal
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Interest
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Total Due
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Paid
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
                           Remaining
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-center">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-center">
                           Status
                         </th>
-                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-right whitespace-nowrap">
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider whitespace-nowrap">
+                          Date Paid
+                        </th>
+                        <th className="px-2.5 py-3 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-right whitespace-nowrap">
                           Actions
                         </th>
                       </tr>
@@ -559,105 +585,179 @@ export default function LoanBillingLedgerModal({
                           const editRemaining = Math.max(0, editTotalDue - editTotalPaid);
 
                           if (isEditing) {
+                            const pDueNum = parseFloat(editForm.principal_due) || 0;
+                            const iDueNum = parseFloat(editForm.interest_due) || 0;
+                            const pPaidNum = parseFloat(editForm.principal_paid) || 0;
+                            const iPaidNum = parseFloat(editForm.interest_paid) || 0;
+                            const currentPaidPreset: PaidPresetValue =
+                              pPaidNum === pDueNum && iPaidNum === iDueNum && (pDueNum > 0 || iDueNum > 0)
+                                ? 'match_due'
+                                : pPaidNum === pDueNum && iPaidNum === 0 && pDueNum > 0
+                                ? 'principal_only'
+                                : pPaidNum === 0 && iPaidNum === iDueNum && iDueNum > 0
+                                ? 'interest_only'
+                                : pPaidNum === 0 && iPaidNum === 0
+                                ? 'zero'
+                                : 'custom';
+
                             return (
                               <tr key={row.schedule_id} className="bg-primary/5 dark:bg-secondary/10">
-                                <td className="px-3 py-2.5">
+                                <td className="px-2 py-2.5">
                                   <input
                                     type="number"
                                     min={1}
                                     value={editForm.installment_number}
                                     onChange={(e) => setEditForm({ ...editForm, installment_number: e.target.value })}
-                                    className="w-12 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                    className="w-11 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
                                   />
                                 </td>
-                                <td className="px-3 py-2.5">
+                                <td className="px-2 py-2.5">
                                   <input
                                     type="date"
                                     value={editForm.due_date}
                                     onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
-                                    className="px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                    className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
                                   />
                                 </td>
-                                <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-400 italic whitespace-nowrap">
-                                  —
-                                </td>
-                                <td className="px-3 py-2.5">
+                                <td className="px-2 py-2.5">
                                   <input
                                     type="number"
                                     step="0.01"
                                     min="0"
                                     value={editForm.principal_due}
                                     onChange={(e) => setEditForm({ ...editForm, principal_due: e.target.value })}
-                                    className="w-24 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                    className="w-20 px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
                                   />
                                 </td>
-                                <td className="px-3 py-2.5">
+                                <td className="px-2 py-2.5">
                                   <input
                                     type="number"
                                     step="0.01"
                                     min="0"
                                     value={editForm.interest_due}
                                     onChange={(e) => setEditForm({ ...editForm, interest_due: e.target.value })}
-                                    className="w-20 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                    className="w-[72px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
                                   />
                                 </td>
-                                <td className="px-3 py-2.5 font-mono font-bold whitespace-nowrap">
+                                <td className="px-2 py-2.5 font-mono font-bold whitespace-nowrap">
                                   {formatCurrency(editTotalDue)}
                                 </td>
-                                <td className="px-3 py-2.5">
-                                  <div className="flex flex-col gap-1">
-                                    <label className="flex items-center gap-1 text-[10px] text-neutral-500">
-                                      <span>P:</span>
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        value={editForm.principal_paid}
-                                        onChange={(e) => setEditForm({ ...editForm, principal_paid: e.target.value })}
-                                        className="w-20 px-1.5 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                      />
-                                    </label>
-                                    <label className="flex items-center gap-1 text-[10px] text-neutral-500">
-                                      <span>I:</span>
-                                      <input
-                                        type="number"
-                                        step="0.01"
-                                        min="0"
-                                        value={editForm.interest_paid}
-                                        onChange={(e) => setEditForm({ ...editForm, interest_paid: e.target.value })}
-                                        className="w-20 px-1.5 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
-                                      />
-                                    </label>
+                                <td className="px-2 py-2.5">
+                                  <div className="flex flex-col gap-1.5">
+                                    <AnimatedCompactDropdown
+                                      value={currentPaidPreset}
+                                      options={PAID_PRESET_OPTIONS}
+                                      minWidth={128}
+                                      onChange={(preset) => {
+                                        if (preset === 'match_due') {
+                                          setEditForm({
+                                            ...editForm,
+                                            principal_paid: editForm.principal_due || '0',
+                                            interest_paid: editForm.interest_due || '0',
+                                          });
+                                        } else if (preset === 'principal_only') {
+                                          setEditForm({
+                                            ...editForm,
+                                            principal_paid: editForm.principal_due || '0',
+                                            interest_paid: '0',
+                                          });
+                                        } else if (preset === 'interest_only') {
+                                          setEditForm({
+                                            ...editForm,
+                                            principal_paid: '0',
+                                            interest_paid: editForm.interest_due || '0',
+                                          });
+                                        } else if (preset === 'zero') {
+                                          setEditForm({
+                                            ...editForm,
+                                            principal_paid: '0',
+                                            interest_paid: '0',
+                                          });
+                                        }
+                                      }}
+                                    />
+                                    <div className="flex items-center gap-1">
+                                      <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
+                                        <span>P:</span>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          value={editForm.principal_paid}
+                                          onChange={(e) => setEditForm({ ...editForm, principal_paid: e.target.value })}
+                                          className="w-[68px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                        />
+                                      </label>
+                                      <label className="flex items-center gap-0.5 text-[10px] text-neutral-500">
+                                        <span>I:</span>
+                                        <input
+                                          type="number"
+                                          step="0.01"
+                                          min="0"
+                                          value={editForm.interest_paid}
+                                          onChange={(e) => setEditForm({ ...editForm, interest_paid: e.target.value })}
+                                          className="w-[62px] px-1 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                        />
+                                      </label>
+                                    </div>
                                   </div>
                                 </td>
-                                <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">
+                                <td className="px-2 py-2.5 font-mono font-semibold whitespace-nowrap">
                                   {formatCurrency(editRemaining)}
                                 </td>
-                                <td className="px-3 py-2.5 text-center">
-                                  <AnimatedStatusDropdown
+                                <td className="px-2 py-2.5 text-center">
+                                  <AnimatedCompactDropdown
                                     value={editForm.status}
+                                    options={STATUS_OPTIONS}
+                                    minWidth={124}
                                     onChange={(nextStatus) => {
-                                      if (nextStatus === 'paid' && editTotalPaid === 0) {
+                                      const defaultDatePaid =
+                                        editForm.date_paid ||
+                                        editForm.due_date ||
+                                        new Date().toISOString().slice(0, 10);
+                                      if (nextStatus === 'paid') {
                                         setEditForm({
                                           ...editForm,
                                           status: nextStatus,
-                                          principal_paid: editForm.principal_due || '0',
-                                          interest_paid: editForm.interest_due || '0',
+                                          date_paid: defaultDatePaid,
+                                          ...(editTotalPaid === 0
+                                            ? {
+                                                principal_paid: editForm.principal_due || '0',
+                                                interest_paid: editForm.interest_due || '0',
+                                              }
+                                            : {}),
                                         });
                                       } else if (nextStatus === 'unpaid') {
                                         setEditForm({
                                           ...editForm,
                                           status: nextStatus,
+                                          date_paid: '',
                                           principal_paid: '0',
                                           interest_paid: '0',
                                         });
                                       } else {
-                                        setEditForm({ ...editForm, status: nextStatus });
+                                        setEditForm({
+                                          ...editForm,
+                                          status: nextStatus,
+                                          date_paid: defaultDatePaid,
+                                        });
                                       }
                                     }}
                                   />
                                 </td>
-                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                <td className="px-2 py-2.5 whitespace-nowrap">
+                                  {editForm.status === 'paid' || editForm.status === 'partially_paid' ? (
+                                    <input
+                                      type="date"
+                                      value={editForm.date_paid}
+                                      onChange={(e) => setEditForm({ ...editForm, date_paid: e.target.value })}
+                                      className="w-[122px] px-1.5 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                    />
+                                  ) : (
+                                    <span className="font-mono text-[11px] text-neutral-400 italic">—</span>
+                                  )}
+                                </td>
+                                <td className="px-2 py-2.5 text-right whitespace-nowrap">
                                   <div className="inline-flex items-center gap-1">
                                     <button
                                       onClick={() => handleSaveRow(row)}
@@ -696,10 +796,10 @@ export default function LoanBillingLedgerModal({
                                   : ''
                               }`}
                             >
-                              <td className="px-4 py-3.5 font-mono font-bold text-neutral-500">
+                              <td className="px-2.5 py-3 font-mono font-bold text-neutral-500">
                                 {row.installment_number}
                               </td>
-                              <td className="px-4 py-3.5 font-mono text-[11px] whitespace-nowrap text-neutral-600 dark:text-neutral-300">
+                              <td className="px-2.5 py-3 font-mono text-[11px] whitespace-nowrap text-neutral-600 dark:text-neutral-300">
                                 {row.is_sub_row || !row.due_date ? (
                                   <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
                                 ) : (
@@ -710,8 +810,62 @@ export default function LoanBillingLedgerModal({
                                   })
                                 )}
                               </td>
-                              <td className="px-4 py-3.5 font-mono text-[11px] whitespace-nowrap">
-                                {row.date_paid ? (
+                              <td className="px-2.5 py-3 font-mono whitespace-nowrap">
+                                {row.is_sub_row || parseFloat(row.principal_due) === 0 ? (
+                                  <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
+                                ) : (
+                                  formatCurrency(row.principal_due)
+                                )}
+                              </td>
+                              <td className="px-2.5 py-3 font-mono whitespace-nowrap text-neutral-500 dark:text-neutral-400">
+                                {row.is_sub_row || parseFloat(row.interest_due) === 0 ? (
+                                  <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
+                                ) : (
+                                  formatCurrency(row.interest_due)
+                                )}
+                              </td>
+                              <td className="px-2.5 py-3 font-mono font-bold whitespace-nowrap">
+                                {row.is_sub_row || parseFloat(row.total_due) === 0 ? (
+                                  <span className="text-neutral-400 dark:text-neutral-500 italic font-normal">—</span>
+                                ) : (
+                                  formatCurrency(row.total_due)
+                                )}
+                              </td>
+                              <td className="px-2.5 py-3 font-mono whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
+                                {formatCurrency(
+                                  row.amount_paid || String(parseFloat(row.principal_paid) + parseFloat(row.interest_paid))
+                                )}
+                              </td>
+                              <td className="px-2.5 py-3 font-mono whitespace-nowrap font-semibold">
+                                {parseFloat(row.outstanding_remaining || '0') > 0 ? (
+                                  <span className="text-tertiary dark:text-rose-400 font-bold">
+                                    {formatCurrency(row.outstanding_remaining)}
+                                  </span>
+                                ) : (
+                                  <span className="text-neutral-400 dark:text-neutral-500 font-normal">₱0.00</span>
+                                )}
+                              </td>
+                              <td className="px-2.5 py-3 text-center whitespace-nowrap">
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getInstallmentStatusBadge(
+                                    row.installment_status,
+                                    row.days_overdue
+                                  )}`}
+                                >
+                                  {row.installment_status === 'paid' && (
+                                    <CheckCircle2 className="w-3 h-3" />
+                                  )}
+                                  {row.days_overdue > 0 && row.installment_status !== 'paid' && (
+                                    <AlertCircle className="w-3 h-3" />
+                                  )}
+                                  {row.installment_status === 'partially_paid' && (
+                                    <Clock className="w-3 h-3" />
+                                  )}
+                                  {getInstallmentLabel(row.installment_status, row.days_overdue)}
+                                </span>
+                              </td>
+                              <td className="px-2.5 py-3 font-mono text-[11px] whitespace-nowrap">
+                                {(row.installment_status === 'paid' || row.installment_status === 'partially_paid') && row.date_paid ? (
                                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
                                     {new Date(row.date_paid).toLocaleDateString('en-US', {
                                       month: 'short',
@@ -723,61 +877,7 @@ export default function LoanBillingLedgerModal({
                                   <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
                                 )}
                               </td>
-                              <td className="px-4 py-3.5 font-mono whitespace-nowrap">
-                                {row.is_sub_row || parseFloat(row.principal_due) === 0 ? (
-                                  <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
-                                ) : (
-                                  formatCurrency(row.principal_due)
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 font-mono whitespace-nowrap text-neutral-500 dark:text-neutral-400">
-                                {row.is_sub_row || parseFloat(row.interest_due) === 0 ? (
-                                  <span className="text-neutral-400 dark:text-neutral-500 italic">—</span>
-                                ) : (
-                                  formatCurrency(row.interest_due)
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 font-mono font-bold whitespace-nowrap">
-                                {row.is_sub_row || parseFloat(row.total_due) === 0 ? (
-                                  <span className="text-neutral-400 dark:text-neutral-500 italic font-normal">—</span>
-                                ) : (
-                                  formatCurrency(row.total_due)
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 font-mono whitespace-nowrap font-semibold text-emerald-600 dark:text-emerald-400">
-                                {formatCurrency(
-                                  row.amount_paid || String(parseFloat(row.principal_paid) + parseFloat(row.interest_paid))
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 font-mono whitespace-nowrap font-semibold">
-                                {parseFloat(row.outstanding_remaining || '0') > 0 ? (
-                                  <span className="text-tertiary dark:text-rose-400 font-bold">
-                                    {formatCurrency(row.outstanding_remaining)}
-                                  </span>
-                                ) : (
-                                  <span className="text-neutral-400 dark:text-neutral-500 font-normal">₱0.00</span>
-                                )}
-                              </td>
-                              <td className="px-4 py-3.5 text-center whitespace-nowrap">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold ${getInstallmentStatusBadge(
-                                  row.installment_status,
-                                  row.days_overdue
-                                )}`}
-                              >
-                                {row.installment_status === 'paid' && (
-                                  <CheckCircle2 className="w-3 h-3" />
-                                )}
-                                {row.days_overdue > 0 && row.installment_status !== 'paid' && (
-                                  <AlertCircle className="w-3 h-3" />
-                                )}
-                                {row.installment_status === 'partially_paid' && (
-                                  <Clock className="w-3 h-3" />
-                                )}
-                                {getInstallmentLabel(row.installment_status, row.days_overdue)}
-                              </span>
-                            </td>
-                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                            <td className="px-2.5 py-3 text-right whitespace-nowrap">
                               {isConfirmingDelete ? (
                                 <div className="inline-flex items-center gap-1">
                                   <button

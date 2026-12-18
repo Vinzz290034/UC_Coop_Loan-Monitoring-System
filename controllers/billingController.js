@@ -176,18 +176,27 @@ export const getAgingReport = async (req, res, next) => {
   }
 };
 
+let datePaidColumnEnsured = false;
+const ensureScheduleDatePaidColumn = async () => {
+  if (datePaidColumnEnsured) return;
+  await query('ALTER TABLE repayment_schedules ADD COLUMN IF NOT EXISTS date_paid DATE');
+  datePaidColumnEnsured = true;
+};
+
 // @desc    Get complete billing status and history for a single specific loan
 // @route   GET /api/billing/loan/:loanId
 // @access  Protected (Admin, Manager)
 export const getBillingByLoanId = async (req, res, next) => {
   try {
     const { loanId } = req.params;
+    await ensureScheduleDatePaidColumn();
 
     const historyQuery = `
       SELECT 
         rs.id as schedule_id,
         rs.installment_number,
         rs.due_date,
+        rs.date_paid,
         rs.principal_due,
         rs.interest_due,
         rs.total_due,
@@ -322,7 +331,7 @@ export const getBillingByLoanId = async (req, res, next) => {
           interest_paid: iPaid.toFixed(2),
           installment_status: isPaid ? 'paid' : (isOverdue ? 'unpaid' : (totalPaid > 0 ? 'partially_paid' : 'pending')),
           outstanding_remaining: isPaid ? '0.00' : parseFloat(s.outstanding_remaining).toFixed(2),
-          date_paid: isPaid ? s.due_date : null,
+          date_paid: isPaid ? (s.date_paid || s.due_date) : (totalPaid > 0 ? (s.date_paid || null) : null),
           days_overdue: isPaid ? 0 : dOverdue
         });
       }
@@ -559,6 +568,7 @@ const isValidRecordId = (val) => {
 // @access  Protected (Admin, Staff, Manager)
 export const updateScheduleRow = async (req, res, next) => {
   try {
+    await ensureScheduleDatePaidColumn();
     const scheduleId = String(req.params.scheduleId || '').trim();
     if (!isValidRecordId(scheduleId)) {
       return res.status(400).json({ success: false, error: { message: 'Invalid schedule ID.' } });
@@ -624,6 +634,10 @@ export const updateScheduleRow = async (req, res, next) => {
       }
     }
 
+    const datePaid = (nextStatus === 'paid' || nextStatus === 'partially_paid')
+      ? (req.body.date_paid || existing.date_paid || dueDate || new Date().toISOString().slice(0, 10))
+      : null;
+
     const updateRes = await query(
       `UPDATE repayment_schedules
        SET installment_number = $1,
@@ -634,8 +648,9 @@ export const updateScheduleRow = async (req, res, next) => {
            principal_paid = $6,
            interest_paid = $7,
            status = $8,
+           date_paid = $9,
            updated_at = CURRENT_TIMESTAMP
-       WHERE id = $9
+       WHERE id = $10
        RETURNING *`,
       [
         installmentNumber,
@@ -646,6 +661,7 @@ export const updateScheduleRow = async (req, res, next) => {
         principalPaid.toFixed(2),
         interestPaid.toFixed(2),
         nextStatus,
+        datePaid,
         scheduleId
       ]
     );
@@ -668,10 +684,17 @@ export const updateScheduleRow = async (req, res, next) => {
         [alloc.loan_payment_id]
       );
       if ((siblingCountRes.rows[0]?.cnt || 0) === 1) {
-        await query(
-          'UPDATE loan_payments SET amount = $1 WHERE id = $2',
-          [(principalPaid + interestPaid).toFixed(2), alloc.loan_payment_id]
-        );
+        if (datePaid) {
+          await query(
+            'UPDATE loan_payments SET amount = $1, payment_date = $2 WHERE id = $3',
+            [(principalPaid + interestPaid).toFixed(2), datePaid, alloc.loan_payment_id]
+          );
+        } else {
+          await query(
+            'UPDATE loan_payments SET amount = $1 WHERE id = $2',
+            [(principalPaid + interestPaid).toFixed(2), alloc.loan_payment_id]
+          );
+        }
       }
     }
 
