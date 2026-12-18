@@ -277,6 +277,7 @@ export const getBillingByLoanId = async (req, res, next) => {
 
           expandedRows.push({
             schedule_id: `${s.schedule_id}-${p.payment_id}`,
+            raw_schedule_id: s.schedule_id,
             installment_number: s.installment_number,
             is_sub_row: isSubRow,
             due_date: isSubRow ? null : s.due_date,
@@ -309,6 +310,7 @@ export const getBillingByLoanId = async (req, res, next) => {
 
         expandedRows.push({
           schedule_id: s.schedule_id,
+          raw_schedule_id: s.schedule_id,
           installment_number: s.installment_number,
           is_sub_row: false,
           due_date: s.due_date,
@@ -517,6 +519,196 @@ export const getPayrollCollectionList = async (req, res, next) => {
       },
       summary: grandTotals,
       data: collectionList
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// Helper: keep parent loan status in sync when schedule rows are edited or deleted
+const syncLoanStatusFromSchedules = async (loanId) => {
+  const countsRes = await query(
+    `SELECT
+       COUNT(*)::int AS total,
+       COUNT(*) FILTER (WHERE status = 'paid')::int AS paid_count
+     FROM repayment_schedules
+     WHERE loan_id = $1`,
+    [loanId]
+  );
+  const { total, paid_count } = countsRes.rows[0] || { total: 0, paid_count: 0 };
+  if (total === 0) return;
+
+  const loanRes = await query('SELECT status FROM loans WHERE id = $1', [loanId]);
+  const currentStatus = loanRes.rows[0]?.status;
+  if (!currentStatus) return;
+
+  if (paid_count === total && ['disbursed', 'active', 'defaulted'].includes(currentStatus)) {
+    await query('UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', ['fully_paid', loanId]);
+  } else if (paid_count < total && currentStatus === 'fully_paid') {
+    await query('UPDATE loans SET status = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2', ['disbursed', loanId]);
+  }
+};
+
+const isValidRecordId = (val) => {
+  const s = String(val || '').trim();
+  return /^\d+$/.test(s) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
+};
+
+// @desc    Update an individual repayment schedule row
+// @route   PUT /api/billing/schedules/:scheduleId
+// @access  Protected (Admin, Staff, Manager)
+export const updateScheduleRow = async (req, res, next) => {
+  try {
+    const scheduleId = String(req.params.scheduleId || '').trim();
+    if (!isValidRecordId(scheduleId)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid schedule ID.' } });
+    }
+
+    const existingRes = await query('SELECT * FROM repayment_schedules WHERE id = $1', [scheduleId]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Installment row not found.' } });
+    }
+    const existing = existingRes.rows[0];
+
+    const installmentNumber = req.body.installment_number !== undefined
+      ? parseInt(req.body.installment_number, 10)
+      : existing.installment_number;
+    if (!Number.isFinite(installmentNumber) || installmentNumber < 1) {
+      return res.status(400).json({ success: false, error: { message: 'Installment number must be a positive integer.' } });
+    }
+
+    if (installmentNumber !== existing.installment_number) {
+      const dupRes = await query(
+        'SELECT id FROM repayment_schedules WHERE loan_id = $1 AND installment_number = $2 AND id != $3',
+        [existing.loan_id, installmentNumber, scheduleId]
+      );
+      if (dupRes.rows.length > 0) {
+        return res.status(400).json({
+          success: false,
+          error: { message: `Installment #${installmentNumber} already exists for this loan.` }
+        });
+      }
+    }
+
+    const dueDate = req.body.due_date !== undefined
+      ? (req.body.due_date || null)
+      : existing.due_date;
+    const principalDue = req.body.principal_due !== undefined
+      ? Math.max(0, parseFloat(req.body.principal_due) || 0)
+      : parseFloat(existing.principal_due || 0);
+    const interestDue = req.body.interest_due !== undefined
+      ? Math.max(0, parseFloat(req.body.interest_due) || 0)
+      : parseFloat(existing.interest_due || 0);
+    const totalDue = Number((principalDue + interestDue).toFixed(2));
+
+    const principalPaid = req.body.principal_paid !== undefined
+      ? Math.max(0, parseFloat(req.body.principal_paid) || 0)
+      : parseFloat(existing.principal_paid || 0);
+    const interestPaid = req.body.interest_paid !== undefined
+      ? Math.max(0, parseFloat(req.body.interest_paid) || 0)
+      : parseFloat(existing.interest_paid || 0);
+
+    const allowedStatuses = new Set(['unpaid', 'partially_paid', 'paid']);
+    let nextStatus = req.body.status && allowedStatuses.has(req.body.status)
+      ? req.body.status
+      : existing.status;
+
+    if (!req.body.status || !allowedStatuses.has(req.body.status)) {
+      const totalPaid = principalPaid + interestPaid;
+      if (totalDue > 0 && totalPaid >= totalDue - 0.01) {
+        nextStatus = 'paid';
+      } else if (totalPaid > 0) {
+        nextStatus = 'partially_paid';
+      } else {
+        nextStatus = 'unpaid';
+      }
+    }
+
+    const updateRes = await query(
+      `UPDATE repayment_schedules
+       SET installment_number = $1,
+           due_date = $2,
+           principal_due = $3,
+           interest_due = $4,
+           total_due = $5,
+           principal_paid = $6,
+           interest_paid = $7,
+           status = $8,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $9
+       RETURNING *`,
+      [
+        installmentNumber,
+        dueDate,
+        principalDue.toFixed(2),
+        interestDue.toFixed(2),
+        totalDue.toFixed(2),
+        principalPaid.toFixed(2),
+        interestPaid.toFixed(2),
+        nextStatus,
+        scheduleId
+      ]
+    );
+
+    // Keep single-allocation payment record aligned if present so ledger reflects edited paid amounts
+    const allocRes = await query(
+      'SELECT id, loan_payment_id FROM loan_payment_allocations WHERE repayment_schedule_id = $1',
+      [scheduleId]
+    );
+    if (nextStatus === 'unpaid' && principalPaid === 0 && interestPaid === 0 && allocRes.rows.length > 0) {
+      await query('DELETE FROM loan_payment_allocations WHERE repayment_schedule_id = $1', [scheduleId]);
+    } else if (allocRes.rows.length === 1) {
+      const alloc = allocRes.rows[0];
+      await query(
+        'UPDATE loan_payment_allocations SET principal_allocated = $1, interest_allocated = $2 WHERE id = $3',
+        [principalPaid.toFixed(2), interestPaid.toFixed(2), alloc.id]
+      );
+      const siblingCountRes = await query(
+        'SELECT COUNT(*)::int AS cnt FROM loan_payment_allocations WHERE loan_payment_id = $1',
+        [alloc.loan_payment_id]
+      );
+      if ((siblingCountRes.rows[0]?.cnt || 0) === 1) {
+        await query(
+          'UPDATE loan_payments SET amount = $1 WHERE id = $2',
+          [(principalPaid + interestPaid).toFixed(2), alloc.loan_payment_id]
+        );
+      }
+    }
+
+    await syncLoanStatusFromSchedules(existing.loan_id);
+
+    res.status(200).json({
+      success: true,
+      data: updateRes.rows[0]
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete an individual repayment schedule row
+// @route   DELETE /api/billing/schedules/:scheduleId
+// @access  Protected (Admin, Staff, Manager)
+export const deleteScheduleRow = async (req, res, next) => {
+  try {
+    const scheduleId = String(req.params.scheduleId || '').trim();
+    if (!isValidRecordId(scheduleId)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid schedule ID.' } });
+    }
+
+    const existingRes = await query('SELECT id, loan_id FROM repayment_schedules WHERE id = $1', [scheduleId]);
+    if (existingRes.rows.length === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Installment row not found.' } });
+    }
+    const { loan_id: loanId } = existingRes.rows[0];
+
+    await query('DELETE FROM loan_payment_allocations WHERE repayment_schedule_id = $1', [scheduleId]);
+    await query('DELETE FROM repayment_schedules WHERE id = $1', [scheduleId]);
+    await syncLoanStatusFromSchedules(loanId);
+
+    res.status(200).json({
+      success: true,
+      message: 'Installment row deleted.'
     });
   } catch (error) {
     next(error);

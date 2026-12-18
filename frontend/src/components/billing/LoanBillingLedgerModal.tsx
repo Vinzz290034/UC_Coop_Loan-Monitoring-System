@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '@/lib/api';
 import {
@@ -16,6 +16,10 @@ import {
   Layers,
   ArrowDownRight,
   TrendingDown,
+  Pencil,
+  Trash2,
+  Check,
+  ChevronDown,
 } from 'lucide-react';
 
 interface LoanBillingLedgerModalProps {
@@ -23,10 +27,12 @@ interface LoanBillingLedgerModalProps {
   borrowerName?: string;
   productName?: string;
   onClose: () => void;
+  onUpdated?: () => void;
 }
 
 interface ScheduleRow {
   schedule_id: string | number;
+  raw_schedule_id?: string | number;
   installment_number: number;
   is_sub_row?: boolean;
   due_date: string | null;
@@ -42,42 +48,266 @@ interface ScheduleRow {
   days_overdue: number;
 }
 
+const STATUS_OPTIONS: Array<{ value: 'unpaid' | 'partially_paid' | 'paid'; label: string }> = [
+  { value: 'unpaid', label: 'Unpaid / Pending' },
+  { value: 'partially_paid', label: 'Partial' },
+  { value: 'paid', label: 'Paid' },
+];
+
+function AnimatedStatusDropdown({
+  value,
+  onChange,
+}: {
+  value: 'unpaid' | 'partially_paid' | 'paid';
+  onChange: (nextStatus: 'unpaid' | 'partially_paid' | 'paid') => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number; width: number }>({
+    top: 0,
+    left: 0,
+    width: 140,
+  });
+  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updatePosition = () => {
+    if (!buttonRef.current) return;
+    const rect = buttonRef.current.getBoundingClientRect();
+    setCoords({
+      top: rect.bottom + 4,
+      left: rect.left,
+      width: Math.max(rect.width, 148),
+    });
+  };
+
+  useEffect(() => {
+    if (open) {
+      updatePosition();
+      const raf = requestAnimationFrame(() => setMenuVisible(true));
+      const handleScrollOrResize = () => updatePosition();
+      const handleClickOutside = (e: MouseEvent) => {
+        const target = e.target as Node;
+        if (
+          buttonRef.current &&
+          !buttonRef.current.contains(target) &&
+          menuRef.current &&
+          !menuRef.current.contains(target)
+        ) {
+          setMenuVisible(false);
+          setTimeout(() => setOpen(false), 150);
+        }
+      };
+      window.addEventListener('scroll', handleScrollOrResize, true);
+      window.addEventListener('resize', handleScrollOrResize);
+      document.addEventListener('mousedown', handleClickOutside);
+      return () => {
+        cancelAnimationFrame(raf);
+        window.removeEventListener('scroll', handleScrollOrResize, true);
+        window.removeEventListener('resize', handleScrollOrResize);
+        document.removeEventListener('mousedown', handleClickOutside);
+      };
+    } else {
+      setMenuVisible(false);
+    }
+  }, [open]);
+
+  const toggleOpen = () => {
+    if (open) {
+      setMenuVisible(false);
+      setTimeout(() => setOpen(false), 150);
+    } else {
+      updatePosition();
+      setOpen(true);
+    }
+  };
+
+  const selectedLabel = STATUS_OPTIONS.find((opt) => opt.value === value)?.label || 'Unpaid / Pending';
+
+  return (
+    <div className="relative inline-block text-left">
+      <button
+        ref={buttonRef}
+        type="button"
+        onClick={toggleOpen}
+        className="inline-flex items-center justify-between gap-1.5 min-w-[136px] px-2.5 py-1 rounded-full border border-outline-variant/70 bg-surface text-[11px] font-semibold text-on-surface dark:text-white hover:border-primary/60 dark:hover:border-secondary/60 focus:outline-none focus:ring-2 focus:ring-primary/25 dark:focus:ring-secondary/25 transition-all cursor-pointer"
+      >
+        <span>{selectedLabel}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-primary dark:text-secondary transition-transform duration-200 ${
+            open && menuVisible ? 'rotate-180' : 'rotate-0'
+          }`}
+        />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              width: coords.width,
+            }}
+            className={`z-[10000] origin-top rounded-xl border border-outline-variant/60 bg-surface shadow-xl py-1 transition-all duration-150 ease-out ${
+              menuVisible
+                ? 'opacity-100 scale-100 translate-y-0'
+                : 'opacity-0 scale-95 -translate-y-1 pointer-events-none'
+            }`}
+          >
+            {STATUS_OPTIONS.map((opt) => {
+              const isSelected = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    onChange(opt.value);
+                    setMenuVisible(false);
+                    setTimeout(() => setOpen(false), 150);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 text-[11px] font-medium flex items-center justify-between transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-primary/15 dark:bg-secondary/20 text-primary dark:text-secondary font-semibold'
+                      : 'text-on-surface dark:text-white/90 hover:bg-neutral/10 dark:hover:bg-white/10'
+                  }`}
+                >
+                  <span>{opt.label}</span>
+                  {isSelected && <Check className="w-3 h-3" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
+
 export default function LoanBillingLedgerModal({
   loanId,
   borrowerName,
   productName,
   onClose,
+  onUpdated,
 }: LoanBillingLedgerModalProps) {
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [schedules, setSchedules] = useState<ScheduleRow[]>([]);
   const [loanData, setLoanData] = useState<any>(null);
+  const [editingRowKey, setEditingRowKey] = useState<string | number | null>(null);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | number | null>(null);
+  const [savingId, setSavingId] = useState<string | number | null>(null);
+  const [deletingId, setDeletingId] = useState<string | number | null>(null);
+  const [editForm, setEditForm] = useState({
+    installment_number: '',
+    due_date: '',
+    principal_due: '',
+    interest_due: '',
+    principal_paid: '',
+    interest_paid: '',
+    status: 'unpaid' as 'unpaid' | 'partially_paid' | 'paid',
+  });
 
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    async function fetchLedger() {
-      try {
-        setLoading(true);
-        setError(null);
-        const res = await api.get(`/billing/loan/${loanId}`);
-        if (res.data && res.data.success) {
-          setSchedules(res.data.data || []);
-          setLoanData(res.data.loan || null);
-        }
-      } catch (err: any) {
-        console.error('Error fetching loan billing ledger:', err);
-        setError(err.response?.data?.error?.message || 'Failed to load billing ledger for this loan.');
-      } finally {
-        setLoading(false);
+  const fetchLedger = async () => {
+    try {
+      setLoading(true);
+      setError(null);
+      const res = await api.get(`/billing/loan/${loanId}`);
+      if (res.data && res.data.success) {
+        setSchedules(res.data.data || []);
+        setLoanData(res.data.loan || null);
       }
+    } catch (err: any) {
+      console.error('Error fetching loan billing ledger:', err);
+      setError(err.response?.data?.error?.message || 'Failed to load billing ledger for this loan.');
+    } finally {
+      setLoading(false);
     }
+  };
 
+  useEffect(() => {
     fetchLedger();
   }, [loanId]);
+
+  const getRawScheduleId = (row: ScheduleRow) => {
+    if (row.raw_schedule_id !== undefined && row.raw_schedule_id !== null) {
+      return String(row.raw_schedule_id);
+    }
+    const s = String(row.schedule_id || '');
+    const uuidMatch = s.match(/^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-|$)/i);
+    if (uuidMatch) return uuidMatch[1];
+    return s.split('-')[0];
+  };
+
+  const startEditRow = (row: ScheduleRow) => {
+    setActionError(null);
+    setConfirmDeleteKey(null);
+    setEditingRowKey(row.schedule_id);
+    setEditForm({
+      installment_number: String(row.installment_number ?? ''),
+      due_date: row.due_date ? String(row.due_date).slice(0, 10) : '',
+      principal_due: String(parseFloat(row.principal_due || '0')),
+      interest_due: String(parseFloat(row.interest_due || '0')),
+      principal_paid: String(parseFloat(row.principal_paid || '0')),
+      interest_paid: String(parseFloat(row.interest_paid || '0')),
+      status:
+        row.installment_status === 'paid'
+          ? 'paid'
+          : row.installment_status === 'partially_paid'
+          ? 'partially_paid'
+          : 'unpaid',
+    });
+  };
+
+  const handleSaveRow = async (row: ScheduleRow) => {
+    const rawId = getRawScheduleId(row);
+    try {
+      setSavingId(row.schedule_id);
+      setActionError(null);
+      await api.put(`/billing/schedules/${rawId}`, {
+        installment_number: parseInt(editForm.installment_number, 10),
+        due_date: editForm.due_date || null,
+        principal_due: parseFloat(editForm.principal_due) || 0,
+        interest_due: parseFloat(editForm.interest_due) || 0,
+        principal_paid: parseFloat(editForm.principal_paid) || 0,
+        interest_paid: parseFloat(editForm.interest_paid) || 0,
+        status: editForm.status,
+      });
+      setEditingRowKey(null);
+      await fetchLedger();
+      onUpdated?.();
+    } catch (err: any) {
+      setActionError(err.response?.data?.error?.message || 'Failed to update installment row.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleDeleteRow = async (row: ScheduleRow) => {
+    const rawId = getRawScheduleId(row);
+    try {
+      setDeletingId(row.schedule_id);
+      setActionError(null);
+      await api.delete(`/billing/schedules/${rawId}`);
+      setConfirmDeleteKey(null);
+      if (editingRowKey === row.schedule_id) setEditingRowKey(null);
+      await fetchLedger();
+      onUpdated?.();
+    } catch (err: any) {
+      setActionError(err.response?.data?.error?.message || 'Failed to delete installment row.');
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   // Close on Escape key
   useEffect(() => {
@@ -253,6 +483,19 @@ export default function LoanBillingLedgerModal({
                 </div>
               </div>
 
+              {/* Action Error Banner */}
+              {actionError && (
+                <div className="mb-3 px-4 py-2.5 rounded-xl bg-red-500/10 border border-red-500/30 text-red-600 dark:text-red-400 text-xs font-medium flex items-center justify-between gap-2">
+                  <span>{actionError}</span>
+                  <button
+                    onClick={() => setActionError(null)}
+                    className="p-0.5 rounded hover:bg-red-500/10 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
+
               {/* Installment Schedule Table */}
               <div className="border border-outline-variant/50 rounded-2xl overflow-hidden shadow-sm bg-surface-container-low/20">
                 <div className="overflow-x-auto">
@@ -286,12 +529,15 @@ export default function LoanBillingLedgerModal({
                         <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-center">
                           Status
                         </th>
+                        <th className="px-4 py-3.5 font-headline text-[10px] font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider text-right whitespace-nowrap">
+                          Actions
+                        </th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-outline-variant/30 font-body text-xs text-on-surface dark:text-white/95">
                       {schedules.length === 0 ? (
                         <tr>
-                          <td colSpan={9} className="px-4 py-8 text-center text-neutral-500 text-xs italic">
+                          <td colSpan={10} className="px-4 py-8 text-center text-neutral-500 text-xs italic">
                             No installment records found for this contract.
                           </td>
                         </tr>
@@ -306,6 +552,138 @@ export default function LoanBillingLedgerModal({
                               new Date(row.due_date).getFullYear() === new Date(prevRow.due_date).getFullYear()
                             );
                           const isAdvanceCutoff = isSameMonthAsPrev && (parseFloat(row.interest_due) === 0 || !!row.date_paid);
+                          const isEditing = editingRowKey === row.schedule_id;
+                          const isConfirmingDelete = confirmDeleteKey === row.schedule_id;
+                          const editTotalDue = (parseFloat(editForm.principal_due) || 0) + (parseFloat(editForm.interest_due) || 0);
+                          const editTotalPaid = (parseFloat(editForm.principal_paid) || 0) + (parseFloat(editForm.interest_paid) || 0);
+                          const editRemaining = Math.max(0, editTotalDue - editTotalPaid);
+
+                          if (isEditing) {
+                            return (
+                              <tr key={row.schedule_id} className="bg-primary/5 dark:bg-secondary/10">
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    value={editForm.installment_number}
+                                    onChange={(e) => setEditForm({ ...editForm, installment_number: e.target.value })}
+                                    className="w-12 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="date"
+                                    value={editForm.due_date}
+                                    onChange={(e) => setEditForm({ ...editForm, due_date: e.target.value })}
+                                    className="px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5 font-mono text-[11px] text-neutral-400 italic whitespace-nowrap">
+                                  —
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={editForm.principal_due}
+                                    onChange={(e) => setEditForm({ ...editForm, principal_due: e.target.value })}
+                                    className="w-24 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <input
+                                    type="number"
+                                    step="0.01"
+                                    min="0"
+                                    value={editForm.interest_due}
+                                    onChange={(e) => setEditForm({ ...editForm, interest_due: e.target.value })}
+                                    className="w-20 px-2 py-1 rounded-lg border border-outline-variant/60 bg-surface text-xs font-mono text-on-surface dark:text-white"
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5 font-mono font-bold whitespace-nowrap">
+                                  {formatCurrency(editTotalDue)}
+                                </td>
+                                <td className="px-3 py-2.5">
+                                  <div className="flex flex-col gap-1">
+                                    <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+                                      <span>P:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={editForm.principal_paid}
+                                        onChange={(e) => setEditForm({ ...editForm, principal_paid: e.target.value })}
+                                        className="w-20 px-1.5 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                      />
+                                    </label>
+                                    <label className="flex items-center gap-1 text-[10px] text-neutral-500">
+                                      <span>I:</span>
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        value={editForm.interest_paid}
+                                        onChange={(e) => setEditForm({ ...editForm, interest_paid: e.target.value })}
+                                        className="w-20 px-1.5 py-0.5 rounded border border-outline-variant/60 bg-surface text-[11px] font-mono text-on-surface dark:text-white"
+                                      />
+                                    </label>
+                                  </div>
+                                </td>
+                                <td className="px-3 py-2.5 font-mono font-semibold whitespace-nowrap">
+                                  {formatCurrency(editRemaining)}
+                                </td>
+                                <td className="px-3 py-2.5 text-center">
+                                  <AnimatedStatusDropdown
+                                    value={editForm.status}
+                                    onChange={(nextStatus) => {
+                                      if (nextStatus === 'paid' && editTotalPaid === 0) {
+                                        setEditForm({
+                                          ...editForm,
+                                          status: nextStatus,
+                                          principal_paid: editForm.principal_due || '0',
+                                          interest_paid: editForm.interest_due || '0',
+                                        });
+                                      } else if (nextStatus === 'unpaid') {
+                                        setEditForm({
+                                          ...editForm,
+                                          status: nextStatus,
+                                          principal_paid: '0',
+                                          interest_paid: '0',
+                                        });
+                                      } else {
+                                        setEditForm({ ...editForm, status: nextStatus });
+                                      }
+                                    }}
+                                  />
+                                </td>
+                                <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                                  <div className="inline-flex items-center gap-1">
+                                    <button
+                                      onClick={() => handleSaveRow(row)}
+                                      disabled={savingId === row.schedule_id}
+                                      title="Save changes"
+                                      className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition-colors cursor-pointer disabled:opacity-50"
+                                    >
+                                      {savingId === row.schedule_id ? (
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <Check className="w-3.5 h-3.5" />
+                                      )}
+                                    </button>
+                                    <button
+                                      onClick={() => setEditingRowKey(null)}
+                                      disabled={savingId === row.schedule_id}
+                                      title="Cancel"
+                                      className="p-1.5 rounded-lg bg-neutral/10 text-neutral-500 hover:bg-neutral/20 transition-colors cursor-pointer"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          }
 
                           return (
                             <tr
@@ -398,6 +776,48 @@ export default function LoanBillingLedgerModal({
                                 )}
                                 {getInstallmentLabel(row.installment_status, row.days_overdue)}
                               </span>
+                            </td>
+                            <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                              {isConfirmingDelete ? (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    onClick={() => handleDeleteRow(row)}
+                                    disabled={deletingId === row.schedule_id}
+                                    title="Confirm delete"
+                                    className="px-2 py-1 rounded-lg bg-red-500/15 text-red-600 dark:text-red-400 hover:bg-red-500/25 text-[10px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                  >
+                                    {deletingId === row.schedule_id ? 'Deleting...' : 'Delete'}
+                                  </button>
+                                  <button
+                                    onClick={() => setConfirmDeleteKey(null)}
+                                    disabled={deletingId === row.schedule_id}
+                                    title="Cancel"
+                                    className="p-1 rounded-lg text-neutral-500 hover:bg-neutral/15 transition-colors cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              ) : (
+                                <div className="inline-flex items-center gap-1">
+                                  <button
+                                    onClick={() => startEditRow(row)}
+                                    title="Edit installment"
+                                    className="p-1.5 rounded-lg text-neutral-500 hover:text-primary dark:hover:text-secondary hover:bg-primary/10 dark:hover:bg-secondary/10 transition-colors cursor-pointer"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                  </button>
+                                  <button
+                                    onClick={() => {
+                                      setEditingRowKey(null);
+                                      setConfirmDeleteKey(row.schedule_id);
+                                    }}
+                                    title="Delete installment"
+                                    className="p-1.5 rounded-lg text-neutral-500 hover:text-red-600 dark:hover:text-red-400 hover:bg-red-500/10 transition-colors cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              )}
                             </td>
                           </tr>
                         );
