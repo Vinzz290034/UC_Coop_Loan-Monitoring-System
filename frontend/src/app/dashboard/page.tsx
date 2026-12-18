@@ -4045,18 +4045,18 @@ export default function OverviewPage() {
               const paginatedMembers = sortedAdminMembers.slice(startIdx, startIdx + OVERVIEW_PAGE_SIZE);
 
               return (
-                <div className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl overflow-hidden shadow-sm flex flex-col p-1.5">
+                <div className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl overflow-hidden shadow-sm flex flex-col">
                   <div className="w-full overflow-visible">
                     <table className="w-full text-left border-collapse">
                       <thead className="bg-neutral-50/95 dark:bg-neutral-800/95 border-b border-outline-variant/50">
                         <tr className="text-[10px] font-headline font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
-                          <th className="px-3 py-3">Member Profile</th>
-                          <th className="px-2.5 py-3 text-right">Balance</th>
-                          <th className="px-2.5 py-3 text-center">Member Status</th>
-                          <th className="px-2.5 py-3 text-right">Loan Amt</th>
-                          <th className="px-2.5 py-3 text-center">Loan Product</th>
-                          <th className="px-2.5 py-3 text-center">Loan Status</th>
-                          <th className="px-2.5 py-3 text-right">Actions</th>
+                          <th className="px-4 py-3.5">Member Profile</th>
+                          <th className="px-2.5 py-3.5 text-right">Balance</th>
+                          <th className="px-2.5 py-3.5 text-center">Member Status</th>
+                          <th className="px-2.5 py-3.5 text-right">Loan Amt</th>
+                          <th className="px-2.5 py-3.5 text-center">Loan Product</th>
+                          <th className="px-2.5 py-3.5 text-center">Loan Status</th>
+                          <th className="px-4 py-3.5 text-right">Actions</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-outline-variant/30 font-body text-xs text-on-surface dark:text-white/90">
@@ -4326,7 +4326,7 @@ export default function OverviewPage() {
             </div>
 
             {/* Modal Table Container with Full Scrollability */}
-            <div className="flex-1 overflow-x-auto overflow-y-auto max-h-[60vh] custom-scrollbar p-1.5">
+            <div className="flex-1 overflow-x-auto overflow-y-auto max-h-[60vh] custom-scrollbar">
               <table className="w-full text-left border-collapse min-w-[920px]">
                 <thead className="sticky top-0 z-10 bg-neutral-50/95 dark:bg-neutral-800/95 backdrop-blur-xs border-b border-outline-variant/50">
                   <tr className="text-[11px] font-headline font-bold text-neutral-500 dark:text-neutral-400 uppercase tracking-wider">
