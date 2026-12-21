@@ -131,7 +131,7 @@ export function inferAccountClassification(accountName, coaTypeMap = new Map()) 
   ) {
     return { type: 'Asset', normal: /accumulated\s*depr|unearned/i.test(lower) ? 'credit' : 'debit' };
   }
-  if (/payable|accrued|due\s*to|locker\s*deposit|withholding|sss.*ee|pag-ibig.*ee|philhealth.*ee/i.test(lower)) {
+  if (/payable|accrued|due\s*to|locker\s*deposit|fixed\s*deposit|withholding|sss.*ee|pag-ibig.*ee|philhealth.*ee/i.test(lower)) {
     return { type: 'Liabilities', normal: 'credit' };
   }
   if (/common\s*share|share\s*capital|reserve\s*fund|cetf|optional\s*fund|community\s*dev|undivided\s*surplus|donation|grant/i.test(lower)) {
@@ -223,13 +223,16 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       FROM manual_journal_lines
       ORDER BY id ASC
     `),
-    pool.query(`SELECT collection_id, rows FROM collection_billing_sheets`).catch(() => ({ rows: [] })),
+    pool.query(`SELECT collection_id, header, rows FROM collection_billing_sheets`).catch(() => ({ rows: [] })),
   ]);
 
   const billingSheetsByColId = new Map();
   for (const bs of (billingSheetRes?.rows || [])) {
     if (bs.collection_id && Array.isArray(bs.rows) && bs.rows.length > 0) {
-      billingSheetsByColId.set(String(bs.collection_id), bs.rows);
+      billingSheetsByColId.set(String(bs.collection_id), {
+        header: bs.header && typeof bs.header === 'object' ? bs.header : {},
+        rows: bs.rows,
+      });
     }
   }
 
@@ -504,7 +507,60 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       lines.push({ account_name: col.other_category, debit: 0, credit: pa });
       credited += pa;
     }
-    const billingSheetRows = billingSheetsByColId.get(String(col.id));
+    const billingSheetObj = billingSheetsByColId.get(String(col.id));
+    const billingSheetRows = billingSheetObj?.rows;
+    const billingCustomCols = Array.isArray(billingSheetObj?.header?.custom_columns)
+      ? billingSheetObj.header.custom_columns
+      : [];
+    const customColLabelMap = new Map();
+    for (const cc of billingCustomCols) {
+      if (cc?.key && cc?.label) {
+        customColLabelMap.set(String(cc.key), String(cc.label).trim());
+      }
+    }
+    const resolveCustomBillingAccount = (rawKey) => {
+      const k = String(rawKey || '').trim();
+      const headerLabel = customColLabelMap.get(k) || '';
+      // Strip "custom_", optional "int_", and trailing 4-char random suffix like "_e8qx"
+      const strippedSlug = k
+        .replace(/^custom_(?:int_)?/i, '')
+        .replace(/_[a-z0-9]{4}$/i, '')
+        .replace(/_/g, ' ')
+        .trim();
+      const combined = `${headerLabel} ${strippedSlug}`.trim();
+
+      if (/^custom_int_/i.test(k) || /^(int|interest)$/i.test(headerLabel.trim())) {
+        return 'Interest Received';
+      }
+      if (/share|\bsc\b/i.test(combined)) {
+        return 'Common Shares - Subscribed & Paid-Up';
+      }
+      if (/rice\s*loan/i.test(combined)) {
+        return 'Loans Receivable - Rice';
+      }
+      if (/^rice$/i.test(headerLabel.trim()) || /^rice$/i.test(strippedSlug)) {
+        return 'Rice Sales';
+      }
+      if (/product\s*loan/i.test(combined)) {
+        return 'Loans Receivable - Product';
+      }
+      if (/fixed\s*deposit/i.test(combined)) {
+        return 'Fixed Deposits';
+      }
+      if (/fine|penalt/i.test(combined)) {
+        return 'Fines & Penalties';
+      }
+      if (/loan/i.test(combined)) {
+        const cleanTitle = (headerLabel || strippedSlug)
+          .replace(/\bloan\b/i, '')
+          .trim()
+          .replace(/\b\w/g, (c) => c.toUpperCase());
+        return cleanTitle ? `Loans Receivable - ${cleanTitle}` : 'Loans Receivable - Other';
+      }
+      const fallback = headerLabel || strippedSlug || k;
+      return fallback.replace(/\b\w/g, (c) => c.toUpperCase());
+    };
+
     if (credited === 0 && Array.isArray(billingSheetRows) && billingSheetRows.length > 0) {
       const sheetTotals = {
         'Loans Receivable - Regular': 0,
@@ -541,7 +597,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
           for (const [k, v] of Object.entries(r.custom)) {
             const nv = parseFloat(v) || 0;
             if (nv > 0) {
-              const accLabel = /share/i.test(k) ? 'Common Shares - Subscribed & Paid-Up' : k;
+              const accLabel = resolveCustomBillingAccount(k);
               customTotals[accLabel] = (customTotals[accLabel] || 0) + nv;
             }
           }
