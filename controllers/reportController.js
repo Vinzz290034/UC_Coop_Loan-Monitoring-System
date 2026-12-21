@@ -4872,13 +4872,15 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       const svcDesc = String(c.description || '').trim();
       if (!svcItem || isBuiltinServiceName(`${svcItem} ${svcDesc}`)) return;
       const label = svcDesc && svcDesc !== '—' ? `${svcItem} (${svcDesc})` : svcItem;
-      const displayLabel = /^commission\s*income/i.test(svcItem)
+      const isCommissionIncome = /^commission\s*income/i.test(svcItem);
+      const displayLabel = isCommissionIncome
         ? (svcDesc && svcDesc !== '—' ? `${svcItem} from ${svcDesc}` : svcItem)
         : `Collection from ${label}`;
       const key = label.toLowerCase();
       if (!dynamicServiceStores.has(key)) {
         dynamicServiceStores.set(key, {
           label: displayLabel,
+          isOtherIncome: isCommissionIncome,
           matchName: svcItem.toLowerCase(),
           matchDesc: (svcDesc && svcDesc !== '—') ? svcDesc.toLowerCase() : '',
           store: newStore()
@@ -5478,7 +5480,11 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
                 line('', 'Raffle Ticket Income', 'Money collected from raffle ticket sales.', raffleIncome, false),
                 line('', 'Withdrawal Fees', 'Fees charged when members withdraw.', withdrawalFees, false),
                 line('', 'Income from PE Shorts', 'Income collected from PE Shorts.', peShortsIncome, false),
-                line('', 'Income from Gcash', 'GCash cash-in/cash-out and service fees.', serviceGcash, true)
+                line('', 'Income from Gcash', 'GCash cash-in/cash-out and service fees.', serviceGcash, true),
+                ...Array.from(dynamicServiceStores.values())
+                  .filter(entry => entry.isOtherIncome)
+                  .sort((a, b) => a.label.localeCompare(b.label))
+                  .map(entry => line('', entry.label, 'Commission income earned by the cooperative.', entry.store, false))
               ]
             }
           ]
@@ -5533,6 +5539,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
                 line('', 'Collection from Gala', 'Made-to-order Gala and cap collections.', serviceGala, false),
                 line('', 'Collection from BSNAME', 'Made-to-order BSNAME uniform collections.', serviceBsname, false),
                 ...Array.from(dynamicServiceStores.values())
+                  .filter(entry => !entry.isOtherIncome)
                   .sort((a, b) => a.label.localeCompare(b.label))
                   .map(entry => line('', entry.label, 'Cooperative service collections registered in Sales Registry.', entry.store, false))
               ]
