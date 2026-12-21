@@ -285,40 +285,58 @@ export async function updateMerchandiseCatalogItem(req, res) {
       effective_date
     } = req.body;
 
-    const result = await pool.query(
-      `UPDATE merchandise_catalog SET
-        item_name = COALESCE($1, item_name),
-        description = COALESCE($2, description),
-        size = COALESCE($3, size),
-        cost_price = COALESCE($4, cost_price),
-        selling_price = COALESCE($5, selling_price),
-        cost_price_2025 = COALESCE($6, cost_price_2025),
-        selling_price_2025 = COALESCE($7, selling_price_2025),
-        category = COALESCE($8, category),
-        effective_date = COALESCE($9, effective_date),
-        updated_at = CURRENT_TIMESTAMP
-      WHERE id = $10
-      RETURNING *`,
-      [
-        item_name ? item_name.trim() : null,
-        description !== undefined ? (description ? description.trim() : null) : null,
-        size !== undefined ? (size ? size.trim() : null) : null,
-        cost_price !== undefined ? parseFloat(cost_price) || 0 : null,
-        selling_price !== undefined ? parseFloat(selling_price) || 0 : null,
-        cost_price_2025 !== undefined ? parseFloat(cost_price_2025) || 0 : null,
-        selling_price_2025 !== undefined ? parseFloat(selling_price_2025) || 0 : null,
-        category || null,
-        effective_date || null,
-        id
-      ]
-    );
-
-    if (result.rowCount === 0) {
+    const existingRes = await pool.query('SELECT * FROM merchandise_catalog WHERE id = $1', [id]);
+    if (existingRes.rowCount === 0) {
       return res.status(404).json({
         success: false,
         error: { message: 'Catalog item not found' }
       });
     }
+    const existing = existingRes.rows[0];
+
+    const nextItemName = item_name !== undefined && String(item_name).trim()
+      ? String(item_name).trim()
+      : existing.item_name;
+    const nextDescription = description !== undefined
+      ? (String(description || '').trim() || null)
+      : existing.description;
+    const nextSize = size !== undefined
+      ? (String(size || '').trim() || null)
+      : existing.size;
+    const nextCostPrice = cost_price !== undefined ? (parseFloat(cost_price) || 0) : existing.cost_price;
+    const nextSellingPrice = selling_price !== undefined ? (parseFloat(selling_price) || 0) : existing.selling_price;
+    const nextCostPrice2025 = cost_price_2025 !== undefined ? (parseFloat(cost_price_2025) || 0) : existing.cost_price_2025;
+    const nextSellingPrice2025 = selling_price_2025 !== undefined ? (parseFloat(selling_price_2025) || 0) : existing.selling_price_2025;
+    const nextCategory = category !== undefined ? (category || null) : existing.category;
+    const nextEffectiveDate = effective_date !== undefined ? (effective_date || null) : existing.effective_date;
+
+    const result = await pool.query(
+      `UPDATE merchandise_catalog SET
+        item_name = $1,
+        description = $2,
+        size = $3,
+        cost_price = $4,
+        selling_price = $5,
+        cost_price_2025 = $6,
+        selling_price_2025 = $7,
+        category = $8,
+        effective_date = $9,
+        updated_at = CURRENT_TIMESTAMP
+      WHERE id = $10
+      RETURNING *`,
+      [
+        nextItemName,
+        nextDescription,
+        nextSize,
+        nextCostPrice,
+        nextSellingPrice,
+        nextCostPrice2025,
+        nextSellingPrice2025,
+        nextCategory,
+        nextEffectiveDate,
+        id
+      ]
+    );
 
     return res.status(200).json({
       success: true,
