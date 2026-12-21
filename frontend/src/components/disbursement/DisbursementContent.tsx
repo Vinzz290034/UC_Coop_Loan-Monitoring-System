@@ -573,6 +573,31 @@ export const REPLENISHMENT_ACCOUNT_OPTIONS = Array.from(new Set([
   'Short Term Loan'
 ])).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 
+export const STL_CREDIT_ACCOUNT_OPTIONS = [
+  'Revolving Fund - STL',
+  'Service Fee',
+  'Insurance Payable - 1CISP',
+  'Loan Receivable - Utility',
+  'Interest Received - Utility',
+  'Loan Receivable - Emergency',
+  'Interest Received - Emergency',
+  'Loan Receivable - Cash Express',
+  'Interest Received - Cash Express',
+  'Loan Receivable - Special Occasion',
+  'Interest Received - Special Occasion',
+  'Loan Receivable - Salary',
+  'Interest Received - Salary',
+  'Loan Receivable - Project',
+  'Interest Received - Project',
+  'Fixed Deposit',
+  'Fines - Utility',
+  'Fines - Emergency',
+  'Fines - Cash Express',
+  'Fines - Special Occasion',
+  'Fines - Salary',
+  'Fines - Project',
+];
+
 const normalizeDisbursementCategoryKey = (cat?: string): 'Petty Cash' | 'Merchandise' | 'Operation' | 'Service' | 'All' => {
   const lower = (cat || '').toLowerCase().trim();
   // Revolving Fund (e.g. "Revolving Fund - Operation", "revolving_fund") retains the full, unrestricted list of Book of Accounts
@@ -5758,7 +5783,14 @@ export function DisbursementContent({
                                       />
                                     </div>
                                     <div>
-                                      {isCreditRow ? (
+                                      {isCreditRow && replenishType === 'stl' ? (
+                                        <ReplenishmentAccountDropdown
+                                          value={row.description}
+                                          onChange={val => updateCvRowField(false, row.id!, 'description', val, replenishType)}
+                                          options={STL_CREDIT_ACCOUNT_OPTIONS}
+                                          placeholder="Select Credit Account..."
+                                        />
+                                      ) : isCreditRow ? (
                                         <input
                                           type="text"
                                           value={row.description}
@@ -7142,7 +7174,14 @@ export function DisbursementContent({
                                     />
                                   </div>
                                   <div>
-                                    {isCreditRow ? (
+                                    {isCreditRow && replenishType === 'stl' ? (
+                                      <ReplenishmentAccountDropdown
+                                        value={row.description}
+                                        onChange={val => updateCvRowField(true, row.id!, 'description', val, replenishType)}
+                                        options={STL_CREDIT_ACCOUNT_OPTIONS}
+                                        placeholder="Select Credit Account..."
+                                      />
+                                    ) : isCreditRow ? (
                                       <input
                                         type="text"
                                         value={row.description}
