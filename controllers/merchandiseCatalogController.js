@@ -338,9 +338,77 @@ export async function updateMerchandiseCatalogItem(req, res) {
       ]
     );
 
+    const updatedRow = result.rows[0];
+
+    // Sync renamed item_name / description to existing collections & Sales Registry items
+    const oldName = String(existing.item_name || '').trim();
+    const oldDesc = String(existing.description || '').trim();
+    const nameChanged = oldName && nextItemName.toLowerCase() !== oldName.toLowerCase();
+    const descChanged = (oldDesc || '') !== (nextDescription || '');
+    if (nameChanged || descChanged) {
+      try {
+        if (nameChanged) {
+          await pool.query(
+            `UPDATE collections
+             SET item_name = $1
+             WHERE LOWER(TRIM(COALESCE(item_name, ''))) = LOWER(TRIM($2))`,
+            [nextItemName, oldName]
+          );
+          await pool.query(
+            `UPDATE collections
+             SET service_type = $1
+             WHERE LOWER(TRIM(COALESCE(service_type, ''))) = LOWER(TRIM($2))`,
+            [nextItemName, oldName]
+          );
+        }
+
+        const colRows = await pool.query(
+          `SELECT id, items FROM collections WHERE items IS NOT NULL AND CAST(items AS TEXT) ILIKE $1`,
+          [`%${oldName}%`]
+        );
+        for (const colRow of colRows.rows) {
+          let parsed = colRow.items;
+          if (typeof parsed === 'string') {
+            try { parsed = JSON.parse(parsed); } catch { parsed = []; }
+          }
+          if (!Array.isArray(parsed)) continue;
+          let changed = false;
+          const nextItems = parsed.map((it) => {
+            if (!it || typeof it !== 'object') return it;
+            const itItem = String(it.item || it.item_name || '').trim();
+            const itDesc = String(it.description || '').trim();
+            const matchesName = itItem.toLowerCase() === oldName.toLowerCase();
+            const matchesDesc = !oldDesc || !itDesc || itDesc.toLowerCase() === oldDesc.toLowerCase();
+            if (matchesName && matchesDesc) {
+              changed = true;
+              const updatedItem = { ...it };
+              if (updatedItem.item !== undefined) updatedItem.item = nextItemName;
+              if (updatedItem.item_name !== undefined) updatedItem.item_name = nextItemName;
+              if (updatedItem.item === undefined && updatedItem.item_name === undefined) {
+                updatedItem.item = nextItemName;
+              }
+              if (descChanged) {
+                updatedItem.description = nextDescription || '';
+              }
+              return updatedItem;
+            }
+            return it;
+          });
+          if (changed) {
+            await pool.query(
+              'UPDATE collections SET items = $1::jsonb WHERE id = $2',
+              [JSON.stringify(nextItems), colRow.id]
+            );
+          }
+        }
+      } catch (syncErr) {
+        console.warn('Non-blocking: could not sync catalog rename to collections:', syncErr.message);
+      }
+    }
+
     return res.status(200).json({
       success: true,
-      data: result.rows[0],
+      data: updatedRow,
       message: 'Catalog item updated'
     });
   } catch (error) {

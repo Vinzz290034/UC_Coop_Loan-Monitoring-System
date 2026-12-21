@@ -4901,7 +4901,10 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       else {
         let matchedDyn = null;
         for (const entry of dynamicServiceStores.values()) {
-          if (n.includes(entry.matchName) && (!entry.matchDesc || n.includes(entry.matchDesc))) {
+          const matchesBoth = n.includes(entry.matchName) && (!entry.matchDesc || n.includes(entry.matchDesc));
+          const normalizedDesc = entry.matchDesc.replace(/\b20\d{2}\b/g, '').trim();
+          const matchesUniqueDesc = Boolean(normalizedDesc && normalizedDesc.length >= 5 && n.includes(normalizedDesc));
+          if (matchesBoth || matchesUniqueDesc) {
             matchedDyn = entry.store;
             break;
           }
@@ -5018,8 +5021,17 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           const itName = String(it.item || it.item_name || '').trim();
           const parsedCost = parseFloat(String(it.cost_price));
           const hasPositiveCost = !Number.isNaN(parsedCost) && parsedCost > 0;
+          const itemCombinedLower = `${itName} ${it.description || ''}`.toLowerCase();
+          const matchesDynamicService = Array.from(dynamicServiceStores.values()).some((entry) => {
+            const normDesc = entry.matchDesc.replace(/\b20\d{2}\b/g, '').trim();
+            return (
+              (itemCombinedLower.includes(entry.matchName) && (!entry.matchDesc || itemCombinedLower.includes(entry.matchDesc))) ||
+              (normDesc.length >= 5 && itemCombinedLower.includes(normDesc))
+            );
+          });
           const isSvc =
             String(it.item_type || '').toLowerCase() === 'service' ||
+            matchesDynamicService ||
             (!hasPositiveCost &&
               /^(wifi|water|gcash|bonggo|locker(\s*deposit)?|key\s*duplicate|photocopy|print(?:ing)?|hardbound|lamination|(?:id\s*photo|photo\s*id)(?:\s*2x2)?|2x2|notarial|scoresheet|toga|alteration|service)/i.test(itName));
           const q = parseFloat(String(it.quantity)) || 1;
