@@ -4872,10 +4872,13 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       const svcDesc = String(c.description || '').trim();
       if (!svcItem || isBuiltinServiceName(`${svcItem} ${svcDesc}`)) return;
       const label = svcDesc && svcDesc !== '—' ? `${svcItem} (${svcDesc})` : svcItem;
+      const displayLabel = /^commission\s*income/i.test(svcItem)
+        ? (svcDesc && svcDesc !== '—' ? `${svcItem} from ${svcDesc}` : svcItem)
+        : `Collection from ${label}`;
       const key = label.toLowerCase();
       if (!dynamicServiceStores.has(key)) {
         dynamicServiceStores.set(key, {
-          label: `Collection from ${label}`,
+          label: displayLabel,
           matchName: svcItem.toLowerCase(),
           matchDesc: (svcDesc && svcDesc !== '—') ? svcDesc.toLowerCase() : '',
           store: newStore()
