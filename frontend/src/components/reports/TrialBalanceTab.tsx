@@ -336,7 +336,7 @@ export default function TrialBalanceTab({
               setPage(1);
             }}
             className="min-w-[115px]"
-            options={[2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
+            options={[2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
           />
 
           <AnimatedSelect

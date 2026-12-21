@@ -654,7 +654,7 @@ export default function GeneralJournalTab({
             value={String(year)}
             onChange={(val) => setYear(Number(val))}
             className="min-w-[115px] py-2"
-            options={[2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
+            options={[2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
           />
 
           <AnimatedSelect

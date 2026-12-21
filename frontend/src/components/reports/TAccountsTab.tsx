@@ -111,7 +111,7 @@ export default function TAccountsTab({ initialYear = 2026 }: { initialYear?: num
             onChange={(e) => setYear(Number(e.target.value))}
             className="px-3 py-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs font-bold text-on-surface dark:text-white"
           >
-            {[2024, 2025, 2026, 2027].map((y) => (
+            {[2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => (
               <option key={y} value={y}>Year {y}</option>
             ))}
           </select>
