@@ -589,7 +589,7 @@ export const STL_CREDIT_ACCOUNT_OPTIONS = [
   'Interest Received - Salary',
   'Loan Receivable - Project',
   'Interest Received - Project',
-  'Fixed Deposit',
+  'Common Shares',
   'Fines - Utility',
   'Fines - Emergency',
   'Fines - Cash Express',
