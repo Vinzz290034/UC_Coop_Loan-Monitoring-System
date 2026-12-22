@@ -453,7 +453,54 @@ function AnimatedSelect({
 
 function CollectionPageContent() {
   const { user, loading: authLoading } = useAuth();
+  const isAdminUser = user?.role === 'admin';
   const router = useRouter();
+
+  // Dynamic DB-backed dropdown options for Credit & Loan Repayment Breakdown
+  type DropdownCategoryKey = 'loan_principal' | 'loan_interest' | 'loan_fines' | 'other_particulars';
+  type ManagedDropdownOption = { id?: number; value: string; label: string };
+  const [managedOptions, setManagedOptions] = useState<Record<DropdownCategoryKey, ManagedDropdownOption[]>>({
+    loan_principal: LOANS_PAYABLE_OPTIONS,
+    loan_interest: INTEREST_RECEIVED_OPTIONS,
+    loan_fines: FINES_OPTIONS,
+    other_particulars: CREDIT_PARTICULARS_OPTIONS,
+  });
+  const [isDropdownManagerOpen, setIsDropdownManagerOpen] = useState(false);
+  const [activeOptionTab, setActiveOptionTab] = useState<DropdownCategoryKey>('loan_principal');
+  const [newOptionLabel, setNewOptionLabel] = useState('');
+  const [editingOptionId, setEditingOptionId] = useState<number | null>(null);
+  const [editingOptionLabel, setEditingOptionLabel] = useState('');
+  const [confirmDeleteOptionId, setConfirmDeleteOptionId] = useState<number | null>(null);
+  const [optionActionLoading, setOptionActionLoading] = useState(false);
+  const [optionActionError, setOptionActionError] = useState<string | null>(null);
+
+  const loadDropdownOptions = useCallback(async () => {
+    try {
+      const res = await api.get('/collections/dropdown-options');
+      if (res.data?.success && res.data.data) {
+        const d = res.data.data;
+        setManagedOptions({
+          loan_principal: Array.isArray(d.loan_principal) && d.loan_principal.length > 0 ? d.loan_principal : LOANS_PAYABLE_OPTIONS,
+          loan_interest: Array.isArray(d.loan_interest) && d.loan_interest.length > 0 ? d.loan_interest : INTEREST_RECEIVED_OPTIONS,
+          loan_fines: Array.isArray(d.loan_fines) && d.loan_fines.length > 0 ? d.loan_fines : FINES_OPTIONS,
+          other_particulars: Array.isArray(d.other_particulars) && d.other_particulars.length > 0 ? d.other_particulars : CREDIT_PARTICULARS_OPTIONS,
+        });
+      }
+    } catch {
+      // Fall back silently to defaults if endpoint unavailable
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authLoading && user) {
+      loadDropdownOptions();
+    }
+  }, [authLoading, user, loadDropdownOptions]);
+
+  const loansPayableOptions = managedOptions.loan_principal;
+  const interestReceivedOptions = managedOptions.loan_interest;
+  const finesOptions = managedOptions.loan_fines;
+  const creditParticularsOptions = managedOptions.other_particulars;
   const searchParams = useSearchParams();
 
   // Return to Reports navigation
@@ -1250,10 +1297,10 @@ function CollectionPageContent() {
           return {
             ...loan,
             loan_account: value,
-            interest_account: INTEREST_RECEIVED_OPTIONS.some(o => o.value === matchingInterest)
+            interest_account: interestReceivedOptions.some(o => o.value === matchingInterest)
               ? matchingInterest
               : loan.interest_account,
-            fines_account: FINES_OPTIONS.some(o => o.value === matchingFines)
+            fines_account: finesOptions.some(o => o.value === matchingFines)
               ? matchingFines
               : loan.fines_account,
           };
@@ -1278,7 +1325,7 @@ function CollectionPageContent() {
   const handleAddLoan = () => {
     setFormData(prev => {
       const usedAccounts = prev.loans.map(l => l.loan_account);
-      const nextOpt = LOANS_PAYABLE_OPTIONS.find(opt => !usedAccounts.includes(opt.value)) || LOANS_PAYABLE_OPTIONS[0];
+      const nextOpt = loansPayableOptions.find(opt => !usedAccounts.includes(opt.value)) || loansPayableOptions[0];
       const suffix = nextOpt.value.replace(/^Loans (?:Payable|Receivable)\s*-\s*/, '');
       const matchingInterest = `Interest Received - ${suffix}`;
       const matchingFines = `Fines - ${suffix}`;
@@ -1539,7 +1586,7 @@ function CollectionPageContent() {
       common_share_amount: resolvedCommonShare ? String(resolvedCommonShare) : '',
       membership_fee: item.membership_fee ? String(item.membership_fee) : '',
       billing_amount: item.billing_amount ? String(item.billing_amount) : '',
-      other_category: item.other_category && CREDIT_PARTICULARS_OPTIONS.some(o => o.value === item.other_category)
+      other_category: item.other_category && creditParticularsOptions.some(o => o.value === item.other_category)
         ? item.other_category
         : 'Insurance Payment',
       particulars_amount: item.particulars_amount ? String(item.particulars_amount) : '',
@@ -2136,10 +2183,10 @@ function CollectionPageContent() {
         nextLoans[index] = {
           ...nextLoans[index],
           loan_account: val,
-          interest_account: INTEREST_RECEIVED_OPTIONS.some(o => o.value === matchingInterest)
+          interest_account: interestReceivedOptions.some(o => o.value === matchingInterest)
             ? matchingInterest
             : nextLoans[index].interest_account,
-          fines_account: FINES_OPTIONS.some(o => o.value === matchingFines)
+          fines_account: finesOptions.some(o => o.value === matchingFines)
             ? matchingFines
             : nextLoans[index].fines_account,
         };
@@ -2153,7 +2200,7 @@ function CollectionPageContent() {
   const handleAddEditLoan = () => {
     setEditFormData((prev: any) => {
       const usedAccounts = (prev.loans || []).map((l: any) => l.loan_account);
-      const nextOpt = LOANS_PAYABLE_OPTIONS.find(opt => !usedAccounts.includes(opt.value)) || LOANS_PAYABLE_OPTIONS[0];
+      const nextOpt = loansPayableOptions.find(opt => !usedAccounts.includes(opt.value)) || loansPayableOptions[0];
       const suffix = nextOpt.value.replace(/^Loans (?:Payable|Receivable)\s*-\s*/, '');
       const matchingInterest = `Interest Received - ${suffix}`;
       const matchingFines = `Fines - ${suffix}`;
@@ -4971,9 +5018,25 @@ function CollectionPageContent() {
                         Pay Principal, Interest, Fines, Common Share, Membership Fee, or UC Billing (leave unneeded fields at 0.00)
                       </span>
                     </div>
-                    <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
-                      Total: ₱{(formData.loans.reduce((acc, l) => acc + (parseFloat(l.principal_amount || '0') || 0) + (parseFloat(l.interest_amount || '0') || 0) + (parseFloat(l.fines_amount || '0') || 0), 0) + (parseFloat(formData.common_share_amount || '0') || 0) + (parseFloat(formData.membership_fee || '0') || 0) + (parseFloat(formData.billing_amount || '0') || 0) + (parseFloat(formData.particulars_amount || '0') || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {isAdminUser && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOptionActionError(null);
+                            setIsDropdownManagerOpen(true);
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600/10 hover:bg-emerald-600/20 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25 text-[10px] font-bold transition-colors cursor-pointer"
+                          title="Add, rename, or remove dropdown options"
+                        >
+                          <Edit3 className="w-3 h-3" />
+                          <span>Manage Options</span>
+                        </button>
+                      )}
+                      <span className="text-[11px] font-mono font-bold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
+                        Total: ₱{(formData.loans.reduce((acc, l) => acc + (parseFloat(l.principal_amount || '0') || 0) + (parseFloat(l.interest_amount || '0') || 0) + (parseFloat(l.fines_amount || '0') || 0), 0) + (parseFloat(formData.common_share_amount || '0') || 0) + (parseFloat(formData.membership_fee || '0') || 0) + (parseFloat(formData.billing_amount || '0') || 0) + (parseFloat(formData.particulars_amount || '0') || 0)).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
                   </div>
 
                   {/* Multi-Loan Cards List */}
@@ -5011,7 +5074,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.loan_account}
                               onChange={val => handleLoanFieldChange(idx, 'loan_account', val)}
-                              options={LOANS_PAYABLE_OPTIONS}
+                              options={loansPayableOptions}
                               placeholder="Select Loans Receivable..."
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
                             />
@@ -5039,7 +5102,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.interest_account}
                               onChange={val => handleLoanFieldChange(idx, 'interest_account', val)}
-                              options={INTEREST_RECEIVED_OPTIONS}
+                              options={interestReceivedOptions}
                               placeholder="Select Interest Received..."
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
                             />
@@ -5067,7 +5130,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.fines_account}
                               onChange={val => handleLoanFieldChange(idx, 'fines_account', val)}
-                              options={FINES_OPTIONS}
+                              options={finesOptions}
                               placeholder="Select Fines..."
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
                             />
@@ -5182,7 +5245,7 @@ function CollectionPageContent() {
                       <AnimatedSelect
                         value={formData.other_category || 'Insurance Payment'}
                         onChange={val => setFormData({ ...formData, other_category: val })}
-                        options={CREDIT_PARTICULARS_OPTIONS}
+                        options={creditParticularsOptions}
                         placeholder="Select Others..."
                         buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
                       />
@@ -6057,7 +6120,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.loan_account}
                               onChange={val => handleEditLoanFieldChange(idx, 'loan_account', val)}
-                              options={LOANS_PAYABLE_OPTIONS}
+                              options={loansPayableOptions}
                               placeholder="Select Loans Receivable..."
                               disabled={isEditLocked}
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
@@ -6087,7 +6150,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.interest_account}
                               onChange={val => handleEditLoanFieldChange(idx, 'interest_account', val)}
-                              options={INTEREST_RECEIVED_OPTIONS}
+                              options={interestReceivedOptions}
                               placeholder="Select Interest Received..."
                               disabled={isEditLocked}
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
@@ -6117,7 +6180,7 @@ function CollectionPageContent() {
                             <AnimatedSelect
                               value={loan.fines_account}
                               onChange={val => handleEditLoanFieldChange(idx, 'fines_account', val)}
-                              options={FINES_OPTIONS}
+                              options={finesOptions}
                               placeholder="Select Fines..."
                               disabled={isEditLocked}
                               buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
@@ -6239,7 +6302,7 @@ function CollectionPageContent() {
                       <AnimatedSelect
                         value={editFormData.other_category || 'Insurance Payment'}
                         onChange={val => setEditFormData({ ...editFormData, other_category: val })}
-                        options={CREDIT_PARTICULARS_OPTIONS}
+                        options={creditParticularsOptions}
                         placeholder="Select Others..."
                         disabled={isEditLocked}
                         buttonClassName="bg-white dark:bg-neutral-900 border-emerald-300 dark:border-emerald-800 font-medium py-2"
@@ -7584,6 +7647,244 @@ function CollectionPageContent() {
           receiptAmount={getDisplayCollectionAmount(billingSheetItem)}
           onClose={() => setBillingSheetItem(null)}
         />
+      )}
+
+      {/* Admin Manage Collection Dropdown Options Modal */}
+      {isDropdownManagerOpen && isAdminUser && (
+        <div
+          onClick={() => !optionActionLoading && setIsDropdownManagerOpen(false)}
+          className="fixed inset-0 z-[150] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-neutral-900 border border-outline-variant/60 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[85vh]"
+          >
+            <div className="px-5 py-4 border-b border-outline-variant/40 flex items-center justify-between bg-neutral-50 dark:bg-neutral-800/60">
+              <div>
+                <h3 className="font-headline text-sm font-bold text-on-surface dark:text-white">
+                  Manage Collection Dropdown Options
+                </h3>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  Add, rename, or remove options for Principal, Interest, Fines, and Others.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsDropdownManagerOpen(false)}
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="px-5 pt-3 border-b border-outline-variant/30 flex flex-wrap gap-1.5">
+              {(
+                [
+                  { key: 'loan_principal', label: 'Principal' },
+                  { key: 'loan_interest', label: 'Interest' },
+                  { key: 'loan_fines', label: 'Fines' },
+                  { key: 'other_particulars', label: 'Others' },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveOptionTab(tab.key);
+                    setEditingOptionId(null);
+                    setConfirmDeleteOptionId(null);
+                    setOptionActionError(null);
+                  }}
+                  className={`px-3 py-1.5 rounded-t-xl text-xs font-bold transition-colors cursor-pointer ${
+                    activeOptionTab === tab.key
+                      ? 'bg-[#064e3b] text-white'
+                      : 'text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  {tab.label} ({managedOptions[tab.key].length})
+                </button>
+              ))}
+            </div>
+
+            <div className="p-5 space-y-3 overflow-y-auto flex-1">
+              {optionActionError && (
+                <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-medium">
+                  {optionActionError}
+                </div>
+              )}
+
+              {/* Add New Option */}
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={newOptionLabel}
+                  onChange={(e) => setNewOptionLabel(e.target.value)}
+                  placeholder="Enter new dropdown option name..."
+                  className="flex-1 px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-800 text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                />
+                <button
+                  type="button"
+                  disabled={optionActionLoading || !newOptionLabel.trim()}
+                  onClick={async () => {
+                    try {
+                      setOptionActionLoading(true);
+                      setOptionActionError(null);
+                      await api.post('/collections/dropdown-options', {
+                        category: activeOptionTab,
+                        label: newOptionLabel.trim(),
+                      });
+                      setNewOptionLabel('');
+                      await loadDropdownOptions();
+                    } catch (err: any) {
+                      setOptionActionError(err?.response?.data?.error?.message || 'Failed to add option.');
+                    } finally {
+                      setOptionActionLoading(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-3.5 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {/* Existing Options List */}
+              <div className="divide-y divide-outline-variant/30 border border-outline-variant/40 rounded-xl overflow-hidden">
+                {managedOptions[activeOptionTab].map((opt, oIdx) => {
+                  const optId = opt.id;
+                  const isEditingThis = optId !== undefined && editingOptionId === optId;
+                  const isConfirmingDel = optId !== undefined && confirmDeleteOptionId === optId;
+
+                  return (
+                    <div
+                      key={`${activeOptionTab}-${optId ?? opt.value}-${oIdx}`}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 bg-white dark:bg-neutral-900 hover:bg-neutral-50 dark:hover:bg-neutral-800/40"
+                    >
+                      {isEditingThis ? (
+                        <input
+                          type="text"
+                          value={editingOptionLabel}
+                          onChange={(e) => setEditingOptionLabel(e.target.value)}
+                          className="flex-1 px-2.5 py-1 rounded-lg border border-emerald-500/60 bg-white dark:bg-neutral-800 text-xs text-on-surface dark:text-white outline-none"
+                        />
+                      ) : (
+                        <span className="text-xs font-medium text-on-surface dark:text-neutral-200 truncate">
+                          {opt.label}
+                        </span>
+                      )}
+
+                      {optId !== undefined && (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isEditingThis ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={optionActionLoading || !editingOptionLabel.trim()}
+                                onClick={async () => {
+                                  try {
+                                    setOptionActionLoading(true);
+                                    setOptionActionError(null);
+                                    await api.put(`/collections/dropdown-options/${optId}`, {
+                                      label: editingOptionLabel.trim(),
+                                    });
+                                    setEditingOptionId(null);
+                                    await loadDropdownOptions();
+                                  } catch (err: any) {
+                                    setOptionActionError(err?.response?.data?.error?.message || 'Failed to rename option.');
+                                  } finally {
+                                    setOptionActionLoading(false);
+                                  }
+                                }}
+                                className="p-1.5 rounded-lg bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                                title="Save rename"
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingOptionId(null)}
+                                className="p-1.5 rounded-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                                title="Cancel"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : isConfirmingDel ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={optionActionLoading}
+                                onClick={async () => {
+                                  try {
+                                    setOptionActionLoading(true);
+                                    setOptionActionError(null);
+                                    await api.delete(`/collections/dropdown-options/${optId}`);
+                                    setConfirmDeleteOptionId(null);
+                                    await loadDropdownOptions();
+                                  } catch (err: any) {
+                                    setOptionActionError(err?.response?.data?.error?.message || 'Failed to delete option.');
+                                  } finally {
+                                    setOptionActionLoading(false);
+                                  }
+                                }}
+                                className="px-2 py-1 rounded-lg bg-rose-500/15 text-rose-600 dark:text-rose-400 text-[10px] font-bold hover:bg-rose-500/25 cursor-pointer"
+                              >
+                                Delete
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteOptionId(null)}
+                                className="p-1 rounded-lg text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setConfirmDeleteOptionId(null);
+                                  setEditingOptionId(optId);
+                                  setEditingOptionLabel(opt.label);
+                                }}
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-emerald-600 hover:bg-emerald-500/10 cursor-pointer"
+                                title="Rename option"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingOptionId(null);
+                                  setConfirmDeleteOptionId(optId);
+                                }}
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                title="Delete option"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="px-5 py-3 border-t border-outline-variant/40 bg-neutral-50 dark:bg-neutral-800/60 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsDropdownManagerOpen(false)}
+                className="px-4 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

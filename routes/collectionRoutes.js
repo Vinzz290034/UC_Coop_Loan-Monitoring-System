@@ -13,7 +13,11 @@ import {
   bulkConfirmDeposits,
   getCollectionBillingSheet,
   saveCollectionBillingSheet,
-  getBillingSheetsSummary
+  getBillingSheetsSummary,
+  getCollectionDropdownOptions,
+  createCollectionDropdownOption,
+  updateCollectionDropdownOption,
+  deleteCollectionDropdownOption
 } from '../controllers/collectionController.js';
 import {
   getMerchandiseCatalog,
@@ -44,6 +48,10 @@ router.put('/catalog/:id/monthly-count', upsertMerchandiseMonthlyCount);
 router.delete('/catalog/:id', restrictTo('admin'), deleteMerchandiseCatalogItem);
 
 router.get('/next-receipt-no', getNextReceiptNumber);
+router.get('/dropdown-options', getCollectionDropdownOptions);
+router.post('/dropdown-options', restrictTo('admin'), createCollectionDropdownOption);
+router.put('/dropdown-options/:id', restrictTo('admin'), updateCollectionDropdownOption);
+router.delete('/dropdown-options/:id', restrictTo('admin'), deleteCollectionDropdownOption);
 router.get('/billing-sheets/summary', getBillingSheetsSummary);
 router.get('/vault-deposits', getVaultDeposits);
 router.put('/vault-deposits', restrictTo('admin'), upsertVaultDeposit);

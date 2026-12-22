@@ -1406,3 +1406,287 @@ export async function getBillingSheetsSummary(req, res) {
     });
   }
 }
+
+const DEFAULT_COLLECTION_DROPDOWN_OPTIONS = {
+  loan_principal: [
+    'Loans Receivable - Salary',
+    'Loans Receivable - Project',
+    'Loans Receivable - Product',
+    'Loans Receivable - Calamity Loan',
+    'Loans Receivable - Mortuary Loan (Columbary Loan)',
+    'Loans Receivable - Petty Cash Loan',
+    'Loans Receivable - Cash Express',
+    'Loans Receivable - Emergency',
+    'Loans Receivable - Special Occasion',
+    'Loans Receivable - Utility',
+    'Loans Receivable - Rice',
+    'Loans Receivable - Laundry Soap',
+  ],
+  loan_interest: [
+    'Interest Received - Salary',
+    'Interest Received - Project',
+    'Interest Received - Product',
+    'Interest Received - Calamity Loan',
+    'Interest Received - Mortuary Loan (Columbary Loan)',
+    'Interest Received - Petty Cash Loan',
+    'Interest Received - Cash Express',
+    'Interest Received - Emergency',
+    'Interest Received - Special Occasion',
+    'Interest Received - Utility',
+    'Interest Received - Rice',
+    'Interest Received - Laundry Soap',
+  ],
+  loan_fines: [
+    'Fines - Salary',
+    'Fines - Project',
+    'Fines - Product',
+    'Fines - Calamity Loan',
+    'Fines - Mortuary Loan (Columbary Loan)',
+    'Fines - Petty Cash Loan',
+    'Fines - Cash Express',
+    'Fines - Emergency',
+    'Fines - Special Occasion',
+    'Fines - Utility',
+    'Fines - Rice',
+    'Fines - Laundry Soap',
+  ],
+  other_particulars: [
+    'Insurance Payment',
+    'Insurance Claims Received',
+    'CTPL Payment',
+    'Raffle Ticket',
+    'Donation & Grants',
+    'Withdrawal Fee',
+    'Income from PE Shorts',
+  ],
+};
+
+let collectionDropdownTableEnsured = false;
+async function ensureCollectionDropdownOptionsTable() {
+  if (collectionDropdownTableEnsured) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS collection_dropdown_options (
+      id SERIAL PRIMARY KEY,
+      category VARCHAR(64) NOT NULL,
+      label TEXT NOT NULL,
+      sort_order INTEGER NOT NULL DEFAULT 0,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE(category, label)
+    );
+  `);
+
+  const countRes = await pool.query('SELECT COUNT(*)::int AS cnt FROM collection_dropdown_options');
+  if ((countRes.rows[0]?.cnt || 0) === 0) {
+    for (const [category, labels] of Object.entries(DEFAULT_COLLECTION_DROPDOWN_OPTIONS)) {
+      for (let i = 0; i < labels.length; i++) {
+        await pool.query(
+          `INSERT INTO collection_dropdown_options (category, label, sort_order)
+           VALUES ($1, $2, $3)
+           ON CONFLICT (category, label) DO NOTHING`,
+          [category, labels[i], i + 1]
+        );
+      }
+    }
+  }
+  collectionDropdownTableEnsured = true;
+}
+
+export async function getCollectionDropdownOptions(_req, res) {
+  try {
+    await ensureCollectionDropdownOptionsTable();
+    const result = await pool.query(
+      `SELECT id, category, label, sort_order
+       FROM collection_dropdown_options
+       ORDER BY category ASC, sort_order ASC, id ASC`
+    );
+    const grouped = {
+      loan_principal: [],
+      loan_interest: [],
+      loan_fines: [],
+      other_particulars: [],
+    };
+    for (const row of result.rows) {
+      if (grouped[row.category]) {
+        grouped[row.category].push({ id: row.id, label: row.label, value: row.label });
+      }
+    }
+    return res.status(200).json({ success: true, data: grouped });
+  } catch (error) {
+    console.error('Error fetching collection dropdown options:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to load collection dropdown options' }
+    });
+  }
+}
+
+export async function createCollectionDropdownOption(req, res) {
+  try {
+    await ensureCollectionDropdownOptionsTable();
+    const category = String(req.body?.category || '').trim();
+    const label = String(req.body?.label || '').trim();
+    if (!Object.keys(DEFAULT_COLLECTION_DROPDOWN_OPTIONS).includes(category)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid option category.' } });
+    }
+    if (!label) {
+      return res.status(400).json({ success: false, error: { message: 'Option label is required.' } });
+    }
+
+    const dupRes = await pool.query(
+      'SELECT id FROM collection_dropdown_options WHERE category = $1 AND LOWER(TRIM(label)) = LOWER(TRIM($2))',
+      [category, label]
+    );
+    if (dupRes.rowCount > 0) {
+      return res.status(409).json({ success: false, error: { message: `"${label}" already exists in this list.` } });
+    }
+
+    const maxRes = await pool.query(
+      'SELECT COALESCE(MAX(sort_order), 0)::int AS max_order FROM collection_dropdown_options WHERE category = $1',
+      [category]
+    );
+    const nextOrder = (maxRes.rows[0]?.max_order || 0) + 1;
+    const insertRes = await pool.query(
+      `INSERT INTO collection_dropdown_options (category, label, sort_order)
+       VALUES ($1, $2, $3)
+       RETURNING id, category, label, sort_order`,
+      [category, label, nextOrder]
+    );
+    return res.status(201).json({ success: true, data: insertRes.rows[0] });
+  } catch (error) {
+    console.error('Error creating collection dropdown option:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to create dropdown option' }
+    });
+  }
+}
+
+export async function updateCollectionDropdownOption(req, res) {
+  try {
+    await ensureCollectionDropdownOptionsTable();
+    const id = parseInt(req.params.id, 10);
+    const nextLabel = String(req.body?.label || '').trim();
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid option ID.' } });
+    }
+    if (!nextLabel) {
+      return res.status(400).json({ success: false, error: { message: 'Option label is required.' } });
+    }
+
+    const existingRes = await pool.query(
+      'SELECT id, category, label FROM collection_dropdown_options WHERE id = $1',
+      [id]
+    );
+    if (existingRes.rowCount === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Option not found.' } });
+    }
+    const existing = existingRes.rows[0];
+
+    const dupRes = await pool.query(
+      'SELECT id FROM collection_dropdown_options WHERE category = $1 AND LOWER(TRIM(label)) = LOWER(TRIM($2)) AND id != $3',
+      [existing.category, nextLabel, id]
+    );
+    if (dupRes.rowCount > 0) {
+      return res.status(409).json({ success: false, error: { message: `"${nextLabel}" already exists.` } });
+    }
+
+    const updRes = await pool.query(
+      'UPDATE collection_dropdown_options SET label = $1 WHERE id = $2 RETURNING id, category, label, sort_order',
+      [nextLabel, id]
+    );
+
+    // Sync renamed option label to existing collection records
+    const oldLabel = String(existing.label || '').trim();
+    if (oldLabel && oldLabel.toLowerCase() !== nextLabel.toLowerCase()) {
+      try {
+        if (existing.category === 'loan_principal') {
+          await pool.query(
+            'UPDATE collections SET loan_account = $1 WHERE LOWER(TRIM(COALESCE(loan_account, \'\'))) = LOWER(TRIM($2))',
+            [nextLabel, oldLabel]
+          );
+        } else if (existing.category === 'loan_interest') {
+          await pool.query(
+            'UPDATE collections SET interest_account = $1 WHERE LOWER(TRIM(COALESCE(interest_account, \'\'))) = LOWER(TRIM($2))',
+            [nextLabel, oldLabel]
+          );
+        } else if (existing.category === 'loan_fines') {
+          await pool.query(
+            'UPDATE collections SET fines_account = $1 WHERE LOWER(TRIM(COALESCE(fines_account, \'\'))) = LOWER(TRIM($2))',
+            [nextLabel, oldLabel]
+          );
+        } else if (existing.category === 'other_particulars') {
+          await pool.query(
+            'UPDATE collections SET other_category = $1 WHERE LOWER(TRIM(COALESCE(other_category, \'\'))) = LOWER(TRIM($2))',
+            [nextLabel, oldLabel]
+          );
+        }
+
+        // Also update multi-loan JSONB array in collections.loans if present
+        if (['loan_principal', 'loan_interest', 'loan_fines'].includes(existing.category)) {
+          const jsonField =
+            existing.category === 'loan_principal'
+              ? 'loan_account'
+              : existing.category === 'loan_interest'
+              ? 'interest_account'
+              : 'fines_account';
+          const colRes = await pool.query(
+            'SELECT id, loans FROM collections WHERE loans IS NOT NULL AND CAST(loans AS TEXT) ILIKE $1',
+            [`%${oldLabel}%`]
+          );
+          for (const row of colRes.rows) {
+            let loansArr = row.loans;
+            if (typeof loansArr === 'string') {
+              try { loansArr = JSON.parse(loansArr); } catch { loansArr = []; }
+            }
+            if (!Array.isArray(loansArr)) continue;
+            let changed = false;
+            const nextLoans = loansArr.map((l) => {
+              if (l && typeof l[jsonField] === 'string' && l[jsonField].trim().toLowerCase() === oldLabel.toLowerCase()) {
+                changed = true;
+                return { ...l, [jsonField]: nextLabel };
+              }
+              return l;
+            });
+            if (changed) {
+              await pool.query('UPDATE collections SET loans = $1::jsonb WHERE id = $2', [
+                JSON.stringify(nextLoans),
+                row.id,
+              ]);
+            }
+          }
+        }
+      } catch (syncErr) {
+        console.warn('Non-blocking: could not sync renamed dropdown option to collections:', syncErr.message);
+      }
+    }
+
+    return res.status(200).json({ success: true, data: updRes.rows[0] });
+  } catch (error) {
+    console.error('Error updating collection dropdown option:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to update dropdown option' }
+    });
+  }
+}
+
+export async function deleteCollectionDropdownOption(req, res) {
+  try {
+    await ensureCollectionDropdownOptionsTable();
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid option ID.' } });
+    }
+    const delRes = await pool.query('DELETE FROM collection_dropdown_options WHERE id = $1 RETURNING id', [id]);
+    if (delRes.rowCount === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Option not found.' } });
+    }
+    return res.status(200).json({ success: true, message: 'Dropdown option deleted.' });
+  } catch (error) {
+    console.error('Error deleting collection dropdown option:', error);
+    return res.status(500).json({
+      success: false,
+      error: { message: 'Failed to delete dropdown option' }
+    });
+  }
+}
