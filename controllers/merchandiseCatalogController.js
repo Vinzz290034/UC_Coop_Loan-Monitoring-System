@@ -100,6 +100,33 @@ async function ensureStockQuantityColumn() {
   await pool.query(
     'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS is_closed BOOLEAN NOT NULL DEFAULT false;'
   );
+  await pool.query(
+    'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS stock_in_date DATE;'
+  );
+  await pool.query(
+    'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS end_count_date DATE;'
+  );
+  await pool.query(
+    'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS end_count_by TEXT;'
+  );
+  await pool.query(
+    'ALTER TABLE merchandise_monthly_counts ADD COLUMN IF NOT EXISTS end_count_by_role TEXT;'
+  );
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS merchandise_stock_ins (
+      id SERIAL PRIMARY KEY,
+      catalog_id TEXT NOT NULL,
+      stock_date DATE NOT NULL,
+      quantity INTEGER NOT NULL,
+      remarks TEXT,
+      created_by TEXT,
+      created_by_role TEXT,
+      created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+    );
+  `);
+  await pool.query(
+    'ALTER TABLE merchandise_stock_ins ADD COLUMN IF NOT EXISTS created_by_role TEXT;'
+  );
 
   // Seed November 2026 (month = 10) physical inventory baseline once if empty
   const existingNov = await pool.query(
@@ -570,7 +597,7 @@ export async function getMerchandiseMonthlyCounts(req, res) {
     await ensureStockQuantityColumn();
     const targetYear = parseInt(String(req.query.year || new Date().getFullYear()), 10) || new Date().getFullYear();
     const result = await pool.query(
-      `SELECT catalog_id, year, month, stock_in, ending_override, is_closed, updated_at
+      `SELECT catalog_id, year, month, stock_in, stock_in_date, ending_override, end_count_date, end_count_by, end_count_by_role, is_closed, updated_at
        FROM merchandise_monthly_counts
        WHERE year IN ($1, $2)
        ORDER BY year ASC, month ASC`,
@@ -619,24 +646,50 @@ export async function upsertMerchandiseMonthlyCount(req, res) {
         : Math.max(0, parseInt(String(req.body.ending_override), 10) || 0);
 
     const existingRes = await pool.query(
-      `SELECT stock_in, ending_override FROM merchandise_monthly_counts
+      `SELECT stock_in, stock_in_date, ending_override, end_count_date, end_count_by, end_count_by_role FROM merchandise_monthly_counts
        WHERE catalog_id = $1 AND year = $2 AND month = $3`,
       [String(id), year, month]
     );
 
+    const profileName = req.user?.profile
+      ? `${req.user.profile.first_name || ''} ${req.user.profile.last_name || ''}`.trim()
+      : '';
+    const actorName = profileName || req.user?.username || 'Staff';
+    const actorRole = req.user?.role || 'staff';
+
     const finalStockIn = hasStockIn ? stockInVal : (existingRes.rows[0]?.stock_in ?? 0);
+    const finalStockInDate = req.body?.stock_in_date !== undefined
+      ? (req.body.stock_in_date || null)
+      : (hasStockIn && stockInVal > 0 ? new Date().toISOString().slice(0, 10) : (existingRes.rows[0]?.stock_in_date ?? null));
     const finalEndingOverride = hasEndingOverride ? endingOverrideVal : (existingRes.rows[0]?.ending_override ?? null);
+    const endingChanged =
+      hasEndingOverride && endingOverrideVal !== (existingRes.rows[0]?.ending_override ?? null);
+    const finalEndCountDate = req.body?.end_count_date !== undefined
+      ? (req.body.end_count_date || null)
+      : (endingChanged && endingOverrideVal !== null
+          ? new Date().toISOString().slice(0, 10)
+          : (existingRes.rows[0]?.end_count_date ?? null));
+    const finalEndCountBy = endingChanged && endingOverrideVal !== null
+      ? actorName
+      : (existingRes.rows[0]?.end_count_by ?? null);
+    const finalEndCountByRole = endingChanged && endingOverrideVal !== null
+      ? actorRole
+      : (existingRes.rows[0]?.end_count_by_role ?? null);
 
     const result = await pool.query(
-      `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, ending_override, updated_at)
-       VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+      `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, stock_in_date, ending_override, end_count_date, end_count_by, end_count_by_role, updated_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
        ON CONFLICT (catalog_id, year, month)
        DO UPDATE SET
          stock_in = EXCLUDED.stock_in,
+         stock_in_date = COALESCE(EXCLUDED.stock_in_date, merchandise_monthly_counts.stock_in_date),
          ending_override = EXCLUDED.ending_override,
+         end_count_date = COALESCE(EXCLUDED.end_count_date, merchandise_monthly_counts.end_count_date),
+         end_count_by = COALESCE(EXCLUDED.end_count_by, merchandise_monthly_counts.end_count_by),
+         end_count_by_role = COALESCE(EXCLUDED.end_count_by_role, merchandise_monthly_counts.end_count_by_role),
          updated_at = CURRENT_TIMESTAMP
        RETURNING *`,
-      [String(id), year, month, finalStockIn, finalEndingOverride]
+      [String(id), year, month, finalStockIn, finalStockInDate, finalEndingOverride, finalEndCountDate, finalEndCountBy, finalEndCountByRole]
     );
 
     return res.status(200).json({
@@ -691,22 +744,36 @@ export async function saveMerchandiseMonthlySnapshot(req, res) {
     }
 
     const savedRows = [];
+    const profileName = req.user?.profile
+      ? `${req.user.profile.first_name || ''} ${req.user.profile.last_name || ''}`.trim()
+      : '';
+    const actorName = profileName || req.user?.username || 'Staff';
+    const actorRole = req.user?.role || 'staff';
     for (const item of items) {
       const catalogId = String(item?.catalog_id ?? '').trim();
       if (!catalogId) continue;
       const stockIn = Math.max(0, parseInt(String(item?.stock_in ?? '0'), 10) || 0);
       const endingCount = Math.max(0, parseInt(String(item?.ending_count ?? '0'), 10) || 0);
+      const stockInDate = item?.stock_in_date || null;
+      const endCountEdited = Boolean(item?.end_count_edited);
+      const endCountDate = item?.end_count_date || null;
+      const endCountBy = endCountEdited ? actorName : null;
+      const endCountByRole = endCountEdited ? actorRole : null;
       const r = await client.query(
-        `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, ending_override, is_closed, updated_at)
-         VALUES ($1, $2, $3, $4, $5, true, CURRENT_TIMESTAMP)
+        `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, stock_in_date, ending_override, end_count_date, end_count_by, end_count_by_role, is_closed, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, true, CURRENT_TIMESTAMP)
          ON CONFLICT (catalog_id, year, month)
          DO UPDATE SET
            stock_in = EXCLUDED.stock_in,
+           stock_in_date = COALESCE(EXCLUDED.stock_in_date, merchandise_monthly_counts.stock_in_date),
            ending_override = EXCLUDED.ending_override,
+           end_count_date = COALESCE(EXCLUDED.end_count_date, merchandise_monthly_counts.end_count_date),
+           end_count_by = COALESCE(EXCLUDED.end_count_by, merchandise_monthly_counts.end_count_by),
+           end_count_by_role = COALESCE(EXCLUDED.end_count_by_role, merchandise_monthly_counts.end_count_by_role),
            is_closed = true,
            updated_at = CURRENT_TIMESTAMP
-         RETURNING catalog_id, year, month, stock_in, ending_override, is_closed`,
-        [catalogId, year, month, stockIn, endingCount]
+         RETURNING catalog_id, year, month, stock_in, stock_in_date, ending_override, end_count_date, end_count_by, end_count_by_role, is_closed`,
+        [catalogId, year, month, stockIn, stockInDate, endingCount, endCountDate, endCountBy, endCountByRole]
       );
       if (r.rows[0]) savedRows.push(r.rows[0]);
     }
@@ -726,6 +793,136 @@ export async function saveMerchandiseMonthlySnapshot(req, res) {
     });
   } finally {
     client.release();
+  }
+}
+
+async function syncMonthlyStockInFromLedger(catalogId, year, month) {
+  const sumRes = await pool.query(
+    `SELECT COALESCE(SUM(quantity), 0)::int AS total_qty, MAX(stock_date) AS latest_date
+     FROM merchandise_stock_ins
+     WHERE catalog_id = $1
+       AND EXTRACT(YEAR FROM stock_date)::int = $2
+       AND (EXTRACT(MONTH FROM stock_date)::int - 1) = $3`,
+    [String(catalogId), year, month]
+  );
+  const totalQty = sumRes.rows[0]?.total_qty || 0;
+  const latestDate = sumRes.rows[0]?.latest_date || null;
+
+  await pool.query(
+    `INSERT INTO merchandise_monthly_counts (catalog_id, year, month, stock_in, stock_in_date, updated_at)
+     VALUES ($1, $2, $3, $4, $5, CURRENT_TIMESTAMP)
+     ON CONFLICT (catalog_id, year, month)
+     DO UPDATE SET
+       stock_in = EXCLUDED.stock_in,
+       stock_in_date = EXCLUDED.stock_in_date,
+       updated_at = CURRENT_TIMESTAMP`,
+    [String(catalogId), year, month, totalQty, latestDate]
+  );
+}
+
+/**
+ * @desc List recorded stock-in entries for a year
+ * @route GET /api/collections/catalog/stock-ins
+ */
+export async function getMerchandiseStockIns(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const targetYear = parseInt(String(req.query.year || new Date().getFullYear()), 10) || new Date().getFullYear();
+    const result = await pool.query(
+      `SELECT si.id, si.catalog_id, si.stock_date, si.quantity, si.remarks, si.created_by, si.created_by_role, si.created_at,
+              mc.item_name, mc.description, mc.size
+       FROM merchandise_stock_ins si
+       LEFT JOIN merchandise_catalog mc ON mc.id::text = si.catalog_id
+       WHERE EXTRACT(YEAR FROM si.stock_date)::int IN ($1, $2)
+       ORDER BY si.stock_date DESC, si.id DESC`,
+      [targetYear - 1, targetYear]
+    );
+    return res.status(200).json({ success: true, data: result.rows });
+  } catch (error) {
+    console.error('Error fetching merchandise stock-ins:', error);
+    return res.status(500).json({ success: false, error: { message: 'Failed to load stock-in history' } });
+  }
+}
+
+/**
+ * @desc Record a dated merchandise stock-in entry and update monthly Stock In total
+ * @route POST /api/collections/catalog/stock-ins
+ */
+export async function createMerchandiseStockIn(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const catalogId = String(req.body?.catalog_id ?? '').trim();
+    const stockDate = String(req.body?.stock_date || '').trim();
+    const quantity = parseInt(String(req.body?.quantity ?? '0'), 10);
+    const remarks = String(req.body?.remarks || '').trim() || null;
+    const profileName = req.user?.profile
+      ? `${req.user.profile.first_name || ''} ${req.user.profile.last_name || ''}`.trim()
+      : '';
+    const createdBy = profileName || req.user?.username || 'Staff';
+    const createdByRole = req.user?.role || 'staff';
+
+    if (!catalogId) {
+      return res.status(400).json({ success: false, error: { message: 'Merchandise item is required.' } });
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(stockDate)) {
+      return res.status(400).json({ success: false, error: { message: 'Valid stock-in date (YYYY-MM-DD) is required.' } });
+    }
+    if (!Number.isFinite(quantity) || quantity < 1) {
+      return res.status(400).json({ success: false, error: { message: 'Stock-in quantity must be at least 1.' } });
+    }
+
+    const insertRes = await pool.query(
+      `INSERT INTO merchandise_stock_ins (catalog_id, stock_date, quantity, remarks, created_by, created_by_role)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING *`,
+      [catalogId, stockDate, quantity, remarks, createdBy, createdByRole]
+    );
+
+    const [yStr, mStr] = stockDate.split('-');
+    const year = parseInt(yStr, 10);
+    const month = parseInt(mStr, 10) - 1;
+    await syncMonthlyStockInFromLedger(catalogId, year, month);
+
+    return res.status(201).json({
+      success: true,
+      data: insertRes.rows[0],
+      message: 'Stock-in entry recorded.'
+    });
+  } catch (error) {
+    console.error('Error recording merchandise stock-in:', error);
+    return res.status(500).json({ success: false, error: { message: 'Failed to record stock-in entry' } });
+  }
+}
+
+/**
+ * @desc Delete a stock-in entry and recalculate monthly Stock In total
+ * @route DELETE /api/collections/catalog/stock-ins/:id
+ */
+export async function deleteMerchandiseStockIn(req, res) {
+  try {
+    await ensureStockQuantityColumn();
+    const id = parseInt(req.params.id, 10);
+    if (!Number.isFinite(id)) {
+      return res.status(400).json({ success: false, error: { message: 'Invalid stock-in ID.' } });
+    }
+
+    const existingRes = await pool.query('SELECT catalog_id, stock_date FROM merchandise_stock_ins WHERE id = $1', [id]);
+    if (existingRes.rowCount === 0) {
+      return res.status(404).json({ success: false, error: { message: 'Stock-in entry not found.' } });
+    }
+    const { catalog_id: catalogId, stock_date: stockDate } = existingRes.rows[0];
+
+    await pool.query('DELETE FROM merchandise_stock_ins WHERE id = $1', [id]);
+
+    const d = new Date(stockDate);
+    if (!isNaN(d.getTime())) {
+      await syncMonthlyStockInFromLedger(catalogId, d.getFullYear(), d.getMonth());
+    }
+
+    return res.status(200).json({ success: true, message: 'Stock-in entry deleted.' });
+  } catch (error) {
+    console.error('Error deleting merchandise stock-in:', error);
+    return res.status(500).json({ success: false, error: { message: 'Failed to delete stock-in entry' } });
   }
 }
 

@@ -28,6 +28,10 @@ import {
   Lock,
   Unlock,
   Calendar,
+  Plus,
+  Trash2,
+  History,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface InventoryTx {
@@ -103,8 +107,61 @@ export default function InventorySummaryTab({
   const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() =>
     restoreContext?.month !== undefined ? restoreContext.month : new Date().getMonth()
   );
-  const [monthlyCounts, setMonthlyCounts] = useState<Record<string, { stock_in: number; ending_override: number | null; is_closed?: boolean }>>({});
-  const [draftCounts, setDraftCounts] = useState<Record<string, { stock_in?: number; ending?: number }>>({});
+  const [monthlyCounts, setMonthlyCounts] = useState<
+    Record<
+      string,
+      {
+        stock_in: number;
+        stock_in_date?: string | null;
+        ending_override: number | null;
+        end_count_date?: string | null;
+        end_count_by?: string | null;
+        end_count_by_role?: string | null;
+        is_closed?: boolean;
+      }
+    >
+  >({});
+  const [draftCounts, setDraftCounts] = useState<
+    Record<string, { stock_in?: number; ending?: number; end_count_date?: string }>
+  >({});
+  const [stockIns, setStockIns] = useState<
+    Array<{
+      id: number;
+      catalog_id: string;
+      stock_date: string;
+      quantity: number;
+      remarks?: string | null;
+      created_by?: string | null;
+      created_by_role?: string | null;
+      item_name?: string;
+      description?: string;
+      size?: string;
+    }>
+  >([]);
+  const [isStockInModalOpen, setIsStockInModalOpen] = useState(false);
+  const [isStockInHistoryOpen, setIsStockInHistoryOpen] = useState(false);
+  const [stockInHistorySearch, setStockInHistorySearch] = useState('');
+  const [pendingDeleteStockIn, setPendingDeleteStockIn] = useState<{
+    id: number;
+    catalog_id: string;
+    stock_date: string;
+    quantity: number;
+    remarks?: string | null;
+    created_by?: string | null;
+    created_by_role?: string | null;
+    item_name?: string;
+    size?: string;
+  } | null>(null);
+  const [deletingStockIn, setDeletingStockIn] = useState(false);
+  const [stockInForm, setStockInForm] = useState({
+    catalog_id: '',
+    stock_date: new Date().toISOString().slice(0, 10),
+    quantity: '',
+    remarks: '',
+  });
+  const [savingStockIn, setSavingStockIn] = useState(false);
+  const [stockInError, setStockInError] = useState<string | null>(null);
+  const [stockInSuccess, setStockInSuccess] = useState<string | null>(null);
   const [savingMonth, setSavingMonth] = useState(false);
   const [physicalPage, setPhysicalPage] = useState(1);
   const [physicalPageSize, setPhysicalPageSize] = useState<number>(15);
@@ -155,10 +212,11 @@ export default function InventorySummaryTab({
     try {
       setLoading(true);
       setError(null);
-      const [fsRes, catRes, mcRes] = await Promise.all([
+      const [fsRes, catRes, mcRes, siRes] = await Promise.all([
         api.get('/reports/financial-statement', { params: { year } }),
         api.get('/collections/catalog').catch(() => ({ data: { data: [] } })),
         api.get('/collections/catalog/monthly-counts', { params: { year } }).catch(() => ({ data: { data: [] } })),
+        api.get('/collections/catalog/stock-ins', { params: { year } }).catch(() => ({ data: { data: [] } })),
       ]);
       const assetSections = fsRes.data?.statement?.assets || [];
       let invLines: InventoryLine[] = [];
@@ -171,15 +229,31 @@ export default function InventorySummaryTab({
       }
       setLines(invLines);
       setCatalogItems(catRes.data?.data || catRes.data?.items || []);
-      const mcMap: Record<string, { stock_in: number; ending_override: number | null; is_closed?: boolean }> = {};
+      const mcMap: Record<
+        string,
+        {
+          stock_in: number;
+          stock_in_date?: string | null;
+          ending_override: number | null;
+          end_count_date?: string | null;
+          end_count_by?: string | null;
+          end_count_by_role?: string | null;
+          is_closed?: boolean;
+        }
+      > = {};
       for (const row of mcRes.data?.data || []) {
         mcMap[`${row.catalog_id}::${row.year}::${row.month}`] = {
           stock_in: Number(row.stock_in) || 0,
+          stock_in_date: row.stock_in_date ? String(row.stock_in_date).slice(0, 10) : null,
           ending_override: row.ending_override !== null && row.ending_override !== undefined ? Number(row.ending_override) : null,
+          end_count_date: row.end_count_date ? String(row.end_count_date).slice(0, 10) : null,
+          end_count_by: row.end_count_by || null,
+          end_count_by_role: row.end_count_by_role || null,
           is_closed: Boolean(row.is_closed),
         };
       }
       setMonthlyCounts(mcMap);
+      setStockIns(Array.isArray(siRes.data?.data) ? siRes.data.data : []);
       setDraftCounts({});
     } catch (err: any) {
       setError(err?.response?.data?.error?.message || 'Failed to load merchandise inventory summary.');
@@ -649,6 +723,26 @@ export default function InventorySummaryTab({
             : yearEndingCount;
         const dayEndingCount = dayMonthEnd + afterDaySold;
         const dayBegCount = dayEndingCount + daySoldQty;
+        const dayStockIn = stockIns
+          .filter((si) => String(si.catalog_id) === id && String(si.stock_date || '').slice(0, 10) === selectedDay)
+          .reduce((sum, si) => sum + (Number(si.quantity) || 0), 0);
+
+        const activeRec = monthlyCounts[`${id}::${year}::${selectedPhysicalMonth}`];
+        const activeDraft = draftCounts[`${id}::${year}::${selectedPhysicalMonth}`];
+        const stockInDate =
+          physicalPeriodMode === 'day'
+            ? dayStockIn > 0
+              ? selectedDay
+              : null
+            : activeRec?.stock_in_date || null;
+        const endCountDate =
+          physicalPeriodMode === 'month'
+            ? activeDraft?.end_count_date || activeRec?.end_count_date || null
+            : null;
+        const endCountBy =
+          physicalPeriodMode === 'month' ? activeRec?.end_count_by || null : null;
+        const endCountByRole =
+          physicalPeriodMode === 'month' ? activeRec?.end_count_by_role || null : null;
 
         const activeBegCount =
           physicalPeriodMode === 'year'
@@ -660,7 +754,7 @@ export default function InventorySummaryTab({
           physicalPeriodMode === 'year'
             ? yearStockIn
             : physicalPeriodMode === 'day'
-            ? 0
+            ? dayStockIn
             : stockIn;
         const activeSoldQty =
           physicalPeriodMode === 'year'
@@ -701,9 +795,13 @@ export default function InventorySummaryTab({
           category: String(c.category || 'Merchandise').trim(),
           begCount: activeBegCount,
           stockIn: activeStockIn,
+          stockInDate,
           soldQty: activeSoldQty,
           soldEntries: activeSoldEntries,
           endingCount: activeEndingCount,
+          endCountDate,
+          endCountBy,
+          endCountByRole,
           isManualEnding: physicalPeriodMode === 'month' ? isManualEnding : false,
           unitCost,
           unitSelling,
@@ -718,7 +816,7 @@ export default function InventorySummaryTab({
         if (descCmp !== 0) return descCmp;
         return compareMerchandiseSizes(a.size, b.size);
       });
-  }, [catalogItems, soldQtyByCatalogMonth, monthlyCounts, draftCounts, year, selectedPhysicalMonth, physicalPeriodMode]);
+  }, [catalogItems, soldQtyByCatalogMonth, monthlyCounts, draftCounts, stockIns, year, selectedPhysicalMonth, physicalPeriodMode, selectedDay]);
 
   const physicalRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -978,17 +1076,26 @@ export default function InventorySummaryTab({
 
   const handleDraftChange = (id: string, field: 'stock_in' | 'ending', rawVal: string) => {
     const key = `${id}::${year}::${selectedPhysicalMonth}`;
+    const todayStr = new Date().toISOString().slice(0, 10);
     if (rawVal === '') {
       setDraftCounts((prev) => ({
         ...prev,
-        [key]: { ...prev[key], [field]: 0 },
+        [key]: {
+          ...prev[key],
+          [field]: 0,
+          ...(field === 'ending' ? { end_count_date: todayStr } : {}),
+        },
       }));
       return;
     }
     const parsed = Math.max(0, parseInt(rawVal, 10) || 0);
     setDraftCounts((prev) => ({
       ...prev,
-      [key]: { ...prev[key], [field]: parsed },
+      [key]: {
+        ...prev[key],
+        [field]: parsed,
+        ...(field === 'ending' ? { end_count_date: todayStr } : {}),
+      },
     }));
   };
 
@@ -996,11 +1103,19 @@ export default function InventorySummaryTab({
     try {
       setSavingMonth(true);
       setError(null);
-      const items = allPhysicalRows.map((r) => ({
-        catalog_id: r.id,
-        stock_in: r.stockIn,
-        ending_count: r.endingCount,
-      }));
+      const todayStr = new Date().toISOString().slice(0, 10);
+      const items = allPhysicalRows.map((r) => {
+        const draft = draftCounts[`${r.id}::${year}::${selectedPhysicalMonth}`];
+        const endCountEdited = Boolean(draft?.end_count_date);
+        return {
+          catalog_id: r.id,
+          stock_in: r.stockIn,
+          stock_in_date: r.stockInDate || null,
+          ending_count: r.endingCount,
+          end_count_date: endCountEdited ? draft?.end_count_date || todayStr : r.endCountDate || null,
+          end_count_edited: endCountEdited,
+        };
+      });
       const res = await api.post('/collections/catalog/monthly-counts/save', {
         year,
         month: selectedPhysicalMonth,
@@ -1012,7 +1127,11 @@ export default function InventorySummaryTab({
         for (const row of savedList) {
           next[`${row.catalog_id}::${row.year}::${row.month}`] = {
             stock_in: Number(row.stock_in) || 0,
+            stock_in_date: row.stock_in_date ? String(row.stock_in_date).slice(0, 10) : null,
             ending_override: Number(row.ending_override) || 0,
+            end_count_date: row.end_count_date ? String(row.end_count_date).slice(0, 10) : null,
+            end_count_by: row.end_count_by || null,
+            end_count_by_role: row.end_count_by_role || null,
             is_closed: true,
           };
         }
@@ -1345,10 +1464,42 @@ export default function InventorySummaryTab({
                     : `Edit + Stock In or End Count directly, then click Save ${MONTHS_SHORT[selectedPhysicalMonth]} ${year} to lock that month's total and carry it forward.`}
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold">
                   {physicalRows.length} {physicalRows.length === 1 ? 'item' : 'items'}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockInError(null);
+                    setStockInSuccess(null);
+                    setStockInForm({
+                      catalog_id: allPhysicalRows[0]?.id || '',
+                      stock_date: new Date().toISOString().slice(0, 10),
+                      quantity: '',
+                      remarks: '',
+                    });
+                    setIsStockInModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-xs font-bold transition-colors cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Record Stock In</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStockInHistorySearch('');
+                    setIsStockInHistoryOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 text-xs font-bold text-on-surface dark:text-white transition-colors cursor-pointer"
+                >
+                  <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Stock-In History</span>
+                  <span className="px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-700 text-[10px] font-mono font-bold text-neutral-600 dark:text-neutral-200">
+                    {stockIns.length}
+                  </span>
+                </button>
                 {physicalPeriodMode !== 'month' ? null : isPreStartMonth ? (
                   <span className="px-3 py-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-[11px] font-bold text-neutral-500">
                     Starts Nov 2026
@@ -1569,20 +1720,39 @@ export default function InventorySummaryTab({
                         <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
                           {row.begCount.toLocaleString()}
                         </td>
-                        <td className="p-2 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
-                          {physicalPeriodMode !== 'month' || isMonthSaved || isPreStartMonth ? (
-                            <span className="px-2 text-neutral-700 dark:text-neutral-200 font-semibold">
-                              {row.stockIn === 0 ? '0' : `+${row.stockIn.toLocaleString()}`}
-                            </span>
-                          ) : (
-                            <input
-                              type="number"
-                              min={0}
-                              value={row.stockIn}
-                              onChange={(e) => handleDraftChange(row.id, 'stock_in', e.target.value)}
-                              className="w-20 px-2 py-1 text-right text-xs font-mono font-semibold rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-900 text-on-surface dark:text-white focus:border-emerald-500 outline-none"
-                            />
-                          )}
+                        <td className="p-2.5 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setStockInError(null);
+                                setStockInForm({
+                                  catalog_id: row.id,
+                                  stock_date:
+                                    physicalPeriodMode === 'day'
+                                      ? selectedDay
+                                      : new Date().toISOString().slice(0, 10),
+                                  quantity: '',
+                                  remarks: '',
+                                });
+                                setIsStockInModalOpen(true);
+                              }}
+                              title="Record Stock In for this item"
+                              className="p-1 rounded-md text-neutral-400 hover:text-emerald-600 hover:bg-emerald-500/10 transition-colors cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                            <div className="text-right">
+                              <div className="text-neutral-700 dark:text-neutral-200 font-semibold">
+                                {row.stockIn === 0 ? '0' : `+${row.stockIn.toLocaleString()}`}
+                              </div>
+                              {row.stockInDate && (
+                                <div className="text-[9.5px] text-neutral-400 leading-tight">
+                                  {row.stockInDate}
+                                </div>
+                              )}
+                            </div>
+                          </div>
                         </td>
                         <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400 font-semibold">
                           {row.soldQty === 0 ? (
@@ -1615,15 +1785,41 @@ export default function InventorySummaryTab({
                           }`}
                         >
                           {physicalPeriodMode !== 'month' || isMonthSaved || isPreStartMonth ? (
-                            <span className="px-2">{row.endingCount.toLocaleString()}</span>
+                            <div className="px-2">
+                              <div>{row.endingCount.toLocaleString()}</div>
+                              {(row.endCountDate || row.endCountBy) && (
+                                <div className="text-[9.5px] font-normal text-neutral-400 leading-tight mt-0.5">
+                                  {row.endCountDate || ''}
+                                  {row.endCountBy && (
+                                    <span className="ml-1 font-semibold text-neutral-500 dark:text-neutral-300">
+                                      · {row.endCountBy}
+                                      {row.endCountByRole ? ` (${row.endCountByRole})` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           ) : (
-                            <input
-                              type="number"
-                              min={0}
-                              value={row.endingCount}
-                              onChange={(e) => handleDraftChange(row.id, 'ending', e.target.value)}
-                              className="w-20 px-2 py-1 text-right text-xs font-mono font-black rounded-lg border border-emerald-500/40 bg-white dark:bg-neutral-900 text-emerald-700 dark:text-emerald-300 focus:border-emerald-500 outline-none"
-                            />
+                            <div>
+                              <input
+                                type="number"
+                                min={0}
+                                value={row.endingCount}
+                                onChange={(e) => handleDraftChange(row.id, 'ending', e.target.value)}
+                                className="w-20 px-2 py-1 text-right text-xs font-mono font-black rounded-lg border border-emerald-500/40 bg-white dark:bg-neutral-900 text-emerald-700 dark:text-emerald-300 focus:border-emerald-500 outline-none"
+                              />
+                              {(row.endCountDate || row.endCountBy) && (
+                                <div className="text-[9.5px] font-normal text-neutral-400 leading-tight mt-0.5">
+                                  {row.endCountDate || ''}
+                                  {row.endCountBy && (
+                                    <span className="ml-1 font-semibold text-neutral-500 dark:text-neutral-300">
+                                      · {row.endCountBy}
+                                      {row.endCountByRole ? ` (${row.endCountByRole})` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                            </div>
                           )}
                         </td>
                         <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
@@ -2768,6 +2964,452 @@ export default function InventorySummaryTab({
         </div>,
         document.body
       )}
+
+      {/* Record Stock In Modal */}
+      {isStockInModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => !savingStockIn && setIsStockInModalOpen(false)}
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-2xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[88vh]"
+            >
+              <div className="px-6 py-4 border-b border-outline-variant/40 flex items-center justify-between bg-surface-container-low dark:bg-surface-container-high/40">
+                <div>
+                  <h3 className="font-headline text-base font-bold text-on-surface dark:text-white">
+                    Record Merchandise Stock In
+                  </h3>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">
+                    Log when merchandise was stocked up — automatically updates the + Stock In column.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsStockInModalOpen(false)}
+                  className="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-5 overflow-y-auto flex-1">
+                {stockInError && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-medium">
+                    {stockInError}
+                  </div>
+                )}
+                {stockInSuccess && (
+                  <div className="px-3.5 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center justify-between gap-2">
+                    <span>{stockInSuccess}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsStockInModalOpen(false);
+                        setStockInHistorySearch('');
+                        setIsStockInHistoryOpen(true);
+                      }}
+                      className="underline font-bold cursor-pointer shrink-0"
+                    >
+                      View History
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                      Stock-In Date *
+                    </label>
+                    <input
+                      type="date"
+                      value={stockInForm.stock_date}
+                      onChange={(e) => setStockInForm({ ...stockInForm, stock_date: e.target.value })}
+                      className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                      Quantity (+ pcs) *
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      value={stockInForm.quantity}
+                      onChange={(e) => setStockInForm({ ...stockInForm, quantity: e.target.value })}
+                      placeholder="e.g. 25"
+                      className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                    Merchandise Item *
+                  </label>
+                  <AnimatedSelect
+                    value={String(stockInForm.catalog_id || '')}
+                    onChange={(val) => setStockInForm({ ...stockInForm, catalog_id: val })}
+                    placeholder="Select merchandise item..."
+                    searchable
+                    searchPlaceholder="Search merchandise item, description, or size..."
+                    className="!py-2 !rounded-xl !bg-white dark:!bg-neutral-900 !font-semibold"
+                    menuClassName="z-50"
+                    options={[
+                      { value: '', label: 'Select merchandise item...' },
+                      ...allPhysicalRows.map((item) => ({
+                        value: String(item.id),
+                        label: `${item.item_name}${item.description ? ` — ${item.description}` : ''}${item.size ? ` (${item.size})` : ''}`,
+                      })),
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1">
+                    Remarks / Supplier / CV # (optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={stockInForm.remarks}
+                    onChange={(e) => setStockInForm({ ...stockInForm, remarks: e.target.value })}
+                    placeholder="e.g. Restocked from supplier / CV #26-380"
+                    className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStockInModalOpen(false);
+                      setStockInHistorySearch('');
+                      setIsStockInHistoryOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                  >
+                    <History className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>View Stock-In History ({stockIns.length})</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingStockIn}
+                    onClick={async () => {
+                      try {
+                        setSavingStockIn(true);
+                        setStockInError(null);
+                        setStockInSuccess(null);
+                        await api.post('/collections/catalog/stock-ins', {
+                          catalog_id: stockInForm.catalog_id,
+                          stock_date: stockInForm.stock_date,
+                          quantity: parseInt(stockInForm.quantity, 10),
+                          remarks: stockInForm.remarks,
+                        });
+                        setStockInForm((prev) => ({ ...prev, quantity: '', remarks: '' }));
+                        setStockInSuccess('Stock-in entry recorded and added to + Stock In.');
+                        await loadInventorySummary();
+                      } catch (err: any) {
+                        setStockInError(err?.response?.data?.error?.message || 'Failed to record stock-in.');
+                      } finally {
+                        setSavingStockIn(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{savingStockIn ? 'Saving...' : 'Save Stock In'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Separated Recorded Stock-In History Modal */}
+      {isStockInHistoryOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setIsStockInHistoryOpen(false)}
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-4xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[88vh]"
+            >
+              <div className="px-6 py-4 border-b border-outline-variant/40 flex items-center justify-between gap-4 bg-surface-container-low dark:bg-surface-container-high/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+                    <History className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-base font-bold text-on-surface dark:text-white">
+                      Recorded Stock-In History ({year})
+                    </h3>
+                    <p className="text-[11px] text-neutral-500 mt-0.5">
+                      Audit log of all merchandise restocks with staff/admin name and role.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsStockInHistoryOpen(false);
+                      setStockInError(null);
+                      setStockInSuccess(null);
+                      setStockInForm({
+                        catalog_id: allPhysicalRows[0]?.id || '',
+                        stock_date: new Date().toISOString().slice(0, 10),
+                        quantity: '',
+                        remarks: '',
+                      });
+                      setIsStockInModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New Stock In</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setIsStockInHistoryOpen(false)}
+                    className="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="px-6 pt-4 pb-2 flex items-center justify-between gap-3">
+                <div className="relative flex-1 max-w-sm">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={stockInHistorySearch}
+                    onChange={(e) => setStockInHistorySearch(e.target.value)}
+                    placeholder="Search item, staff/admin name, date, or remarks..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <span className="text-[11px] font-mono font-bold text-neutral-500">
+                  {stockIns.length} {stockIns.length === 1 ? 'entry' : 'entries'}
+                </span>
+              </div>
+
+              <div className="p-6 pt-2 overflow-y-auto flex-1">
+                {(() => {
+                  const q = stockInHistorySearch.trim().toLowerCase();
+                  const filtered = q
+                    ? stockIns.filter((si) =>
+                        [
+                          si.stock_date,
+                          si.item_name,
+                          si.description,
+                          si.size,
+                          si.created_by,
+                          si.created_by_role,
+                          si.remarks,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')
+                          .toLowerCase()
+                          .includes(q)
+                      )
+                    : stockIns;
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="border border-dashed border-outline-variant/50 rounded-2xl py-10 text-center text-xs text-neutral-400 italic">
+                        {q
+                          ? `No stock-in entries matching "${stockInHistorySearch}".`
+                          : `No stock-in entries recorded yet for ${year}.`}
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="border border-outline-variant/40 rounded-2xl overflow-hidden">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase text-neutral-500 border-b border-outline-variant/40">
+                          <tr>
+                            <th className="p-3">Date</th>
+                            <th className="p-3">Item</th>
+                            <th className="p-3 text-right">Qty</th>
+                            <th className="p-3">Recorded By</th>
+                            <th className="p-3">Remarks</th>
+                            <th className="p-3 text-right">Action</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-outline-variant/30">
+                          {filtered.map((si) => {
+                            const roleLower = String(si.created_by_role || '').toLowerCase();
+                            const roleLabel =
+                              roleLower === 'admin'
+                                ? 'Admin'
+                                : roleLower === 'staff'
+                                ? 'Staff'
+                                : si.created_by_role || 'Staff';
+                            return (
+                              <tr key={si.id} className="hover:bg-neutral/5">
+                                <td className="p-3 font-mono text-[11px] whitespace-nowrap">
+                                  {String(si.stock_date || '').slice(0, 10)}
+                                </td>
+                                <td className="p-3 font-semibold">
+                                  <div>
+                                    {si.item_name || `Item #${si.catalog_id}`}
+                                    {si.size ? ` (${si.size})` : ''}
+                                  </div>
+                                  {si.description && (
+                                    <div className="text-[10px] font-normal text-neutral-400">
+                                      {si.description}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="p-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 whitespace-nowrap">
+                                  +{si.quantity}
+                                </td>
+                                <td className="p-3 whitespace-nowrap">
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="font-semibold text-on-surface dark:text-white">
+                                      {si.created_by || 'Unknown'}
+                                    </span>
+                                    <span
+                                      className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide ${
+                                        roleLower === 'admin'
+                                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                          : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                      }`}
+                                    >
+                                      {roleLabel}
+                                    </span>
+                                  </div>
+                                </td>
+                                <td className="p-3 text-neutral-500 max-w-[200px] truncate">
+                                  {si.remarks || '—'}
+                                </td>
+                                <td className="p-3 text-right">
+                                  <button
+                                    type="button"
+                                    onClick={() => setPendingDeleteStockIn(si)}
+                                    className="p-1.5 rounded-lg text-neutral-400 hover:text-rose-600 hover:bg-rose-500/10 cursor-pointer"
+                                    title="Delete stock-in entry"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* Delete Stock-In Confirmation Modal */}
+      {pendingDeleteStockIn &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => !deletingStockIn && setPendingDeleteStockIn(null)}
+            className="fixed inset-0 z-[170] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-modal-pop"
+            >
+              <div className="p-6 space-y-4">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                    <AlertTriangle className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h3 className="font-headline text-base font-bold text-on-surface dark:text-white">
+                      Delete Stock-In Entry?
+                    </h3>
+                    <p className="text-xs text-neutral-500 mt-1">
+                      This will remove the stock-in record and automatically recalculate the{' '}
+                      <span className="font-semibold text-on-surface dark:text-white">+ Stock In</span>{' '}
+                      total for that month.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-neutral-50 dark:bg-neutral-900/70 border border-outline-variant/40 p-3.5 text-xs space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500">Item</span>
+                    <span className="font-bold text-on-surface dark:text-white">
+                      {pendingDeleteStockIn.item_name || `Item #${pendingDeleteStockIn.catalog_id}`}
+                      {pendingDeleteStockIn.size ? ` (${pendingDeleteStockIn.size})` : ''}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500">Date &amp; Qty</span>
+                    <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                      {String(pendingDeleteStockIn.stock_date || '').slice(0, 10)} · +{pendingDeleteStockIn.quantity} pcs
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-neutral-500">Recorded By</span>
+                    <span className="font-semibold text-on-surface dark:text-white">
+                      {pendingDeleteStockIn.created_by || 'Unknown'} ({pendingDeleteStockIn.created_by_role || 'staff'})
+                    </span>
+                  </div>
+                  {pendingDeleteStockIn.remarks && (
+                    <div className="flex justify-between gap-4">
+                      <span className="text-neutral-500 shrink-0">Remarks</span>
+                      <span className="text-neutral-600 dark:text-neutral-300 truncate">
+                        {pendingDeleteStockIn.remarks}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={deletingStockIn}
+                    onClick={() => setPendingDeleteStockIn(null)}
+                    className="px-4 py-2 rounded-xl border border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold text-on-surface dark:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingStockIn}
+                    onClick={async () => {
+                      try {
+                        setDeletingStockIn(true);
+                        await api.delete(`/collections/catalog/stock-ins/${pendingDeleteStockIn.id}`);
+                        setPendingDeleteStockIn(null);
+                        await loadInventorySummary();
+                      } catch (err: any) {
+                        setStockInError(err?.response?.data?.error?.message || 'Failed to delete stock-in.');
+                        setPendingDeleteStockIn(null);
+                      } finally {
+                        setDeletingStockIn(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>{deletingStockIn ? 'Deleting...' : 'Delete Entry'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

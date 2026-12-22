@@ -28,7 +28,10 @@ import {
   upsertMerchandiseMonthlyCount,
   saveMerchandiseMonthlySnapshot,
   deleteMerchandiseCatalogItem,
-  bulkImportMerchandiseCatalog
+  bulkImportMerchandiseCatalog,
+  getMerchandiseStockIns,
+  createMerchandiseStockIn,
+  deleteMerchandiseStockIn
 } from '../controllers/merchandiseCatalogController.js';
 
 const router = express.Router();
@@ -40,6 +43,9 @@ router.use(restrictTo('admin', 'staff'));
 router.get('/catalog', getMerchandiseCatalog);
 router.get('/catalog/monthly-counts', getMerchandiseMonthlyCounts);
 router.post('/catalog/monthly-counts/save', saveMerchandiseMonthlySnapshot);
+router.get('/catalog/stock-ins', getMerchandiseStockIns);
+router.post('/catalog/stock-ins', createMerchandiseStockIn);
+router.delete('/catalog/stock-ins/:id', deleteMerchandiseStockIn);
 router.post('/catalog', restrictTo('admin'), createMerchandiseCatalogItem);
 router.post('/catalog/bulk-import', restrictTo('admin'), bulkImportMerchandiseCatalog);
 router.put('/catalog/:id', restrictTo('admin'), updateMerchandiseCatalogItem);
