@@ -808,6 +808,8 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     [targetYear]
   );
 
+  const baselineAccountKeys = new Set();
+
   if (!(exactMonth && targetMonth)) {
     if (importedOpeningRes.rows.length > 0) {
       for (const row of importedOpeningRes.rows) {
@@ -816,6 +818,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
         const normalizedOpeningName = normalizeGlAccountTitle(row.account_name);
         const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
+        baselineAccountKeys.add(canonicalKey(normalizedOpeningName) || normalizedOpeningName.toLowerCase());
         acc.opening_balance = round2(acc.opening_balance + val);
         const desc = row.source_label || 'Imported Opening Balance';
         if (normal === 'debit') {
@@ -841,7 +844,9 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
       for (const cfg of Object.values(OPENING_BASELINE)) {
         const val = round2(cfg[field]);
         if (val === 0) continue;
-        const acc = ensureAccount(normalizeGlAccountTitle(cfg.label), cfg.type, cfg.normal);
+        const normalizedBaselineName = normalizeGlAccountTitle(cfg.label);
+        const acc = ensureAccount(normalizedBaselineName, cfg.type, cfg.normal);
+        baselineAccountKeys.add(canonicalKey(normalizedBaselineName) || normalizedBaselineName.toLowerCase());
         acc.opening_balance = val;
         if (cfg.normal === 'debit') {
           if (val >= 0) {
@@ -860,6 +865,74 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
             acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: Math.abs(val), source_type: 'opening' });
           }
         }
+      }
+    }
+
+    // Carry forward prior-year Manual JEVs (entry_date < targetYear-01-01) for Balance Sheet accounts
+    // that are not already seeded by Imported Opening Balances or Audited Opening Baseline.
+    const yearStartStr = `${targetYear}-01-01`;
+    const priorJevTotals = new Map();
+    for (const jev of manualRes.rows) {
+      const dateStr = normalizeDateStr(jev.entry_date);
+      if (!dateStr || dateStr >= yearStartStr) continue;
+      const jLines = linesByEntry.get(jev.id) || [];
+      for (const l of jLines) {
+        const cls = inferAccountClassification(l.account_name, coaTypeMap);
+        const rawType = String(l.account_type || cls.type || '').trim();
+        const typeLower = rawType.toLowerCase();
+        const isBalanceSheetAccount =
+          typeLower === 'asset' ||
+          typeLower === 'assets' ||
+          typeLower === 'liabilities' ||
+          typeLower === 'liability' ||
+          typeLower === 'equity';
+        if (!isBalanceSheetAccount) continue;
+
+        const normalizedName = normalizeGlAccountTitle(l.account_name);
+        const key = canonicalKey(normalizedName) || normalizedName.toLowerCase();
+        if (baselineAccountKeys.has(key)) continue;
+
+        if (!priorJevTotals.has(key)) {
+          priorJevTotals.set(key, {
+            account_name: normalizedName,
+            account_type: rawType || cls.type,
+            normal: cls.normal,
+            debit: 0,
+            credit: 0,
+          });
+        }
+        const entry = priorJevTotals.get(key);
+        entry.debit = round2(entry.debit + (Number(l.debit) || 0));
+        entry.credit = round2(entry.credit + (Number(l.credit) || 0));
+      }
+    }
+
+    for (const item of priorJevTotals.values()) {
+      const netDebit = round2(item.debit - item.credit);
+      if (Math.abs(netDebit) < 0.01) continue;
+      const acc = ensureAccount(item.account_name, item.account_type, item.normal);
+      const signedVal = acc.normal === 'credit' ? round2(-netDebit) : netDebit;
+      acc.opening_balance = round2(acc.opening_balance + signedVal);
+      const desc = `Beginning Balance (Prior Year JEV Carry-Forward)`;
+      if (netDebit > 0) {
+        acc.debit_total = round2(acc.debit_total + netDebit);
+        acc.debits.push({
+          date: yearStartStr,
+          jev_no: 'BEG. BAL',
+          description: desc,
+          amount: netDebit,
+          source_type: 'opening',
+        });
+      } else {
+        const crAmt = Math.abs(netDebit);
+        acc.credit_total = round2(acc.credit_total + crAmt);
+        acc.credits.push({
+          date: yearStartStr,
+          jev_no: 'BEG. BAL',
+          description: desc,
+          amount: crAmt,
+          source_type: 'opening',
+        });
       }
     }
   }
