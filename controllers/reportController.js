@@ -3787,6 +3787,9 @@ export const getFinancialStatementReport = async (req, res, next) => {
         if (Array.isArray(rc.locker_deposit_transactions)) {
           stores.locker_deposit_payable.transactions.push(...rc.locker_deposit_transactions);
         }
+        if (Array.isArray(rc.deposit_refund_transactions)) {
+          stores.locker_deposit_payable.transactions.push(...rc.deposit_refund_transactions);
+        }
         // Standard Accounting for all built-in Merchandise Inventory accounts:
         // Add Revolving Fund purchases (+), deduct Sales Registry Cost of Goods Sold (-)
         const invCogsByKey = rc.inv_cogs || {};
@@ -4864,7 +4867,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
     const dynamicServiceStores = new Map();
     const isBuiltinServiceName = (raw) => {
       const n = String(raw || '').toLowerCase();
-      return /gcash|bonggo|\bphoto\b|wifi|water|hardbound|print|photocopy|lamination|id\s*photo|locker|key\s*duplicate|type\s*a|type\s*b|\bgala\b|\bcap\b|bsname/i.test(n);
+      return /gcash|bonggo|\bphoto\b|wifi|water|hardbound|print|photocopy|lamination|id\s*photo|locker|key\s*duplicate|type\s*a|type\s*b|\bgala\b|\bcap\b|bsname|customer\s*deposit(?:\s*payable)?|deposit\s*from\s*customers?/i.test(n);
     };
     (catalogResult?.rows || []).forEach(c => {
       if (!['services', 'coop services'].includes(String(c.category || '').trim().toLowerCase())) return;
@@ -4897,7 +4900,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       else if (/water/.test(n)) bucket(serviceWater, rawDate, svcAmt, svcMeta);
       else if (/hardbound/.test(n)) bucket(serviceHardbound, rawDate, svcAmt, svcMeta);
       else if (/print|photocopy|lamination|id\s*photo/.test(n)) bucket(servicePrinting, rawDate, svcAmt, svcMeta);
-      else if (/locker[\s\-\(\)]*deposit/i.test(n)) bucket(lockerDeposits, rawDate, svcAmt, svcMeta);
+      else if (/locker[\s\-\(\)]*deposit|customer\s*deposit(?:\s*payable)?|deposit\s*from\s*customers?/i.test(n)) bucket(lockerDeposits, rawDate, svcAmt, svcMeta);
       else if (/key\s*duplicate/.test(n)) bucket(serviceKeyDuplicate, rawDate, svcAmt, svcMeta);
       else if (/locker/.test(n)) bucket(serviceLockerRent, rawDate, svcAmt, svcMeta);
       else if (/type\s*a|type\s*b/.test(n)) bucket(serviceTypeAB, rawDate, svcAmt, svcMeta);
@@ -5210,6 +5213,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         community_dev_fund: []
       },
       deposit_refunds: zeros(),
+      deposit_refund_transactions: [],
       locker_deposits: lockerDeposits.current,
       locker_deposit_transactions: lockerDeposits.transactions,
       inv_cogs: invCogsByKey,
@@ -5234,7 +5238,7 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
       if (/cetf|education\s*(?:&|and)?\s*training\s*fund|\betf\b/i.test(acc)) return 'cetf_remittance';
       if (/optional\s*fund/i.test(acc)) return 'optional_fund_deduction';
       if (/community\s*dev(?:elopment)?\s*fund|\bcdf\b/i.test(acc)) return 'community_dev_fund_deduction';
-      if (/refund/i.test(acc)) return 'deposit_refunds';
+      if (/refund|deposit\s*from\s*customers?|customer\s*deposit(?:\s*payable)?|locker[\s\-\(\)]*deposit/i.test(acc)) return 'deposit_refunds';
       if (/^rf\s*-?\s*\d+$/i.test(acc) || /^petty\s*cash$/i.test(acc) || /loans?\s*receivable|disbursed\s*item|loan\s*release|loan\s*disburse|^regular\s*loan|^special\s*loan|^emergency\s*loan|^cash\s*express|^calamity\s*loan|^utility\s*loan|^short\s*term\s*loan|dividend/i.test(acc)) return 'transfer';
       return null;
     };
@@ -5271,9 +5275,6 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         const acc = String(rec.account_name || 'Other Expense').trim();
         const cat = String(rec.category || '');
 
-        // Liabilities / fund transfers are not expenses of the period
-        if (/payable|replenish|fund\s*transfer|advances\s*to/i.test(acc)) return;
-
         const tx = which === 'current' ? {
           date: String(rec.date).slice(0, 10),
           month: mIdx + 1,
@@ -5292,6 +5293,9 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
         if (nonExpense) {
           if (nonExpense !== 'transfer' && which === 'current') {
             reclass[nonExpense][mIdx] += amt;
+            if (nonExpense === 'deposit_refunds' && tx) {
+              reclass.deposit_refund_transactions.push({ ...tx, amount: -amt });
+            }
             const statutoryStoreMap = {
               due_cetf_apex_payment: 'due_cetf_apex',
               reserve_fund_deduction: 'reserve_fund',
@@ -5306,6 +5310,9 @@ export const getStatementOfOperationsReport = async (req, res, next) => {
           }
           return;
         }
+
+        // Liabilities / fund transfers are not expenses of the period
+        if (/payable|replenish|fund\s*transfer|advances\s*to/i.test(acc)) return;
 
         // Made-to-order uniforms (Type A & B, Gala, BSNAME) stay in Cost of Sales & Services since their revenue is in Services
         const svcCostAcc = getMadeToOrderServiceCostAccount(acc, rec.particulars, cat, mIdx);
