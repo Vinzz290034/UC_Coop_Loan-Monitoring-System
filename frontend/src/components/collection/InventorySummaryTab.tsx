@@ -26,6 +26,7 @@ import {
   Save,
   Lock,
   Unlock,
+  Calendar,
 } from 'lucide-react';
 
 interface InventoryTx {
@@ -95,6 +96,8 @@ export default function InventorySummaryTab({
   const [ledgerPageSize, setLedgerPageSize] = useState<number>(10);
   const [isLedgerExpandedAll, setIsLedgerExpandedAll] = useState(false);
   const [viewMode, setViewMode] = useState<'physical' | 'monthly'>('physical');
+  const [monthlyPeriodMode, setMonthlyPeriodMode] = useState<'year' | 'month' | 'day'>('year');
+  const [selectedDay, setSelectedDay] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() =>
     restoreContext?.month !== undefined ? restoreContext.month : new Date().getMonth()
   );
@@ -125,6 +128,11 @@ export default function InventorySummaryTab({
     setTimeout(() => {
       setSelectedMonth(monthIdx);
       setSelectedMonthItem(null);
+      if (monthIdx === null) {
+        if (monthlyPeriodMode === 'month') setMonthlyPeriodMode('year');
+      } else {
+        setMonthlyPeriodMode('month');
+      }
       setLedgerPage(1);
       setIsLedgerExpandedAll(false);
       setIsFadingMonths(false);
@@ -621,6 +629,210 @@ export default function InventorySummaryTab({
     return set;
   }, [monthlyCounts, year]);
 
+  // Unit quantities (Sold by Day / Month / Year + Units Left) per Balance Sheet Merchandise Inventory line
+  const monthlyUnitMetrics = useMemo(() => {
+    const soldByLineMonth: Record<string, number[]> = {};
+    const soldByLineYear: Record<string, number> = {};
+    const leftByLine: Record<string, number> = {};
+    const leftByLineMonth: Record<string, number[]> = {};
+    const leftByLineDay: Record<string, number> = {};
+    const salesByDayMap = new Map<string, number>();
+    const soldAfterDayInMonthMap: Record<string, number> = {};
+    const daySalesByLine: Record<
+      string,
+      {
+        soldQty: number;
+        totalSelling: number;
+        entries: {
+          date: string;
+          or_no: string;
+          payor_name: string;
+          item: string;
+          qty: number;
+          unitSelling: number;
+          totalSelling: number;
+          collection: CollectionItem;
+        }[];
+      }
+    > = {};
+
+    for (const line of lines) {
+      soldByLineMonth[line.title] = Array(12).fill(0);
+      soldByLineYear[line.title] = 0;
+      leftByLine[line.title] = 0;
+      leftByLineMonth[line.title] = Array(12).fill(0);
+      leftByLineDay[line.title] = 0;
+      soldAfterDayInMonthMap[line.title] = 0;
+      daySalesByLine[line.title] = { soldQty: 0, totalSelling: 0, entries: [] };
+    }
+
+    // Roll forward monthly physical counts (Beg + StockIn - Sold / ending_override) per InventoryLine
+    const isZeroStockPeriod = (y: number, m: number) => y < 2026 || (y === 2026 && m <= 9);
+    const getCatalogItemSold = (itemKey: string, sizeKey: string, y: number, m: number) =>
+      sizeKey
+        ? soldQtyByCatalogMonth.exactMap.get(`${itemKey}::${sizeKey}::${y}::${m}`) || 0
+        : soldQtyByCatalogMonth.exactMap.get(`${itemKey}::::${y}::${m}`) ||
+          soldQtyByCatalogMonth.itemOnlyMap.get(`${itemKey}::${y}::${m}`) ||
+          0;
+
+    for (const c of catalogItems) {
+      if (String((c as any).category || '').toLowerCase().includes('service')) continue;
+      const itemName = String((c as any).item_name || '').trim();
+      const description = String((c as any).description || '').trim();
+      const size = String((c as any).size || '').trim();
+      const id = (c as any).id != null ? String((c as any).id) : `${itemName}-${size}`;
+      const matchedLine = lines.find((line) => doesCollectionItemMatchLine(line.title, itemName, description));
+      if (!matchedLine) continue;
+
+      const itemKey = itemName.toLowerCase();
+      const sizeKey = size.toLowerCase();
+      let runningEnd = 0;
+      for (let m = 0; m < 12; m++) {
+        if (isZeroStockPeriod(year - 1, m)) {
+          runningEnd = 0;
+          continue;
+        }
+        const rec = monthlyCounts[`${id}::${year - 1}::${m}`];
+        const stockIn = rec?.stock_in ?? 0;
+        const sold = getCatalogItemSold(itemKey, sizeKey, year - 1, m);
+        const computed = runningEnd + stockIn - sold;
+        runningEnd = rec?.ending_override !== null && rec?.ending_override !== undefined ? rec.ending_override : computed;
+      }
+
+      for (let m = 0; m < 12; m++) {
+        if (isZeroStockPeriod(year, m)) {
+          runningEnd = 0;
+          continue;
+        }
+        const key = `${id}::${year}::${m}`;
+        const rec = monthlyCounts[key];
+        const draft = draftCounts[key];
+        const mIn = draft?.stock_in !== undefined ? draft.stock_in : (rec?.stock_in ?? 0);
+        const mSold = getCatalogItemSold(itemKey, sizeKey, year, m);
+        const computed = runningEnd + mIn - mSold;
+        const hasDraftEnd = draft?.ending !== undefined;
+        const hasStoredEnd = rec?.ending_override !== null && rec?.ending_override !== undefined;
+        const mEnd = hasDraftEnd ? draft!.ending! : hasStoredEnd ? rec!.ending_override! : computed;
+        leftByLineMonth[matchedLine.title][m] += mEnd;
+        runningEnd = mEnd;
+      }
+    }
+
+    for (const pRow of allPhysicalRows) {
+      for (const line of lines) {
+        if (doesCollectionItemMatchLine(line.title, pRow.item_name, pRow.description)) {
+          leftByLine[line.title] = (leftByLine[line.title] || 0) + (Number(pRow.endingCount) || 0);
+          break;
+        }
+      }
+    }
+
+    const selDayObj = selectedDay ? new Date(`${selectedDay}T00:00:00`) : null;
+    const selDayYear = selDayObj && !isNaN(selDayObj.getTime()) ? selDayObj.getFullYear() : year;
+    const selDayMonth = selDayObj && !isNaN(selDayObj.getTime()) ? selDayObj.getMonth() : new Date().getMonth();
+
+    for (const col of collections) {
+      if ((col.status || '').toLowerCase() === 'cancelled') continue;
+      if (col.tab !== 'sales_services' && col.tab !== 'sales') continue;
+      const parsed = parseDate
+        ? parseDate(col.date)
+        : (() => {
+            const d = new Date(col.date);
+            return isNaN(d.getTime())
+              ? { year: null, month: null, dateKey: null }
+              : { year: String(d.getFullYear()), month: d.getMonth(), dateKey: d.toISOString().slice(0, 10) };
+          })();
+      const colYear = parsed.year ? Number(parsed.year) : null;
+      const colMonth = parsed.month;
+      const colDateKey = parsed.dateKey || (col.date ? String(col.date).slice(0, 10) : '');
+      const items = Array.isArray(col.items) ? col.items : [];
+
+      for (const it of items) {
+        if (it.item_type === 'service') continue;
+        const qty = parseFloat(String(it.quantity)) || 0;
+        if (qty <= 0) continue;
+
+        const matchedLine = lines.find((line) =>
+          doesCollectionItemMatchLine(line.title, it.item, it.description)
+        );
+        if (!matchedLine) continue;
+
+        if (colYear === year && colMonth !== null && colMonth !== undefined && colMonth >= 0 && colMonth <= 11) {
+          soldByLineMonth[matchedLine.title][colMonth] += qty;
+          soldByLineYear[matchedLine.title] += qty;
+          if (colDateKey) {
+            salesByDayMap.set(colDateKey, (salesByDayMap.get(colDateKey) || 0) + qty);
+          }
+        }
+
+        if (selectedDay && colYear === selDayYear && colMonth === selDayMonth && colDateKey > selectedDay) {
+          soldAfterDayInMonthMap[matchedLine.title] = (soldAfterDayInMonthMap[matchedLine.title] || 0) + qty;
+        }
+
+        if (selectedDay && colDateKey === selectedDay) {
+          const unitSelling = parseFloat(String(it.selling_price ?? (it as any).unit_price ?? 0)) || 0;
+          const totalSelling = Math.round(qty * unitSelling * 100) / 100;
+          daySalesByLine[matchedLine.title].soldQty += qty;
+          daySalesByLine[matchedLine.title].totalSelling += totalSelling;
+          daySalesByLine[matchedLine.title].entries.push({
+            date: colDateKey,
+            or_no: col.or_no ? `OR #${String(col.or_no).replace(/^INV#\s*/i, '')}` : 'OR',
+            payor_name: col.payor_name || 'Customer',
+            item: `${it.item || ''}${it.size ? ` (${it.size})` : ''}`.trim(),
+            qty,
+            unitSelling,
+            totalSelling,
+            collection: col,
+          });
+        }
+      }
+    }
+
+    for (const line of lines) {
+      const monthEndForDay =
+        selDayYear === year && selDayMonth >= 0 && selDayMonth <= 11
+          ? leftByLineMonth[line.title]?.[selDayMonth] ?? leftByLine[line.title]
+          : leftByLine[line.title];
+      leftByLineDay[line.title] = monthEndForDay + (soldAfterDayInMonthMap[line.title] || 0);
+    }
+
+    const recordedSalesDays = Array.from(salesByDayMap.entries())
+      .map(([dateKey, qty]) => ({ dateKey, qty }))
+      .sort((a, b) => (a.dateKey < b.dateKey ? 1 : a.dateKey > b.dateKey ? -1 : 0));
+
+    return {
+      soldByLineMonth,
+      soldByLineYear,
+      leftByLine,
+      leftByLineMonth,
+      leftByLineDay,
+      daySalesByLine,
+      recordedSalesDays,
+    };
+  }, [
+    lines,
+    catalogItems,
+    monthlyCounts,
+    draftCounts,
+    soldQtyByCatalogMonth,
+    allPhysicalRows,
+    collections,
+    parseDate,
+    year,
+    selectedDay,
+    doesCollectionItemMatchLine,
+  ]);
+
+  const shiftSelectedDay = (deltaDays: number) => {
+    const base = selectedDay ? new Date(`${selectedDay}T00:00:00`) : new Date();
+    if (isNaN(base.getTime())) return;
+    base.setDate(base.getDate() + deltaDays);
+    const y = base.getFullYear();
+    const m = String(base.getMonth() + 1).padStart(2, '0');
+    const d = String(base.getDate()).padStart(2, '0');
+    setSelectedDay(`${y}-${m}-${d}`);
+  };
+
   const isPreStartMonth = year < 2026 || (year === 2026 && selectedPhysicalMonth <= 9);
 
   useEffect(() => {
@@ -822,7 +1034,23 @@ export default function InventorySummaryTab({
               <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
                 {fmt(totalEnding)}
               </div>
-              <p className="text-[10px] text-neutral-500">Synced with Balance Sheet Inventories</p>
+              <p className="text-[10px] text-neutral-500 font-mono">
+                Units Left:{' '}
+                <strong className="text-emerald-700 dark:text-emerald-300">
+                  {filteredLines
+                    .reduce((s, l) => {
+                      const u =
+                        monthlyPeriodMode === 'day'
+                          ? monthlyUnitMetrics.leftByLineDay[l.title] || 0
+                          : monthlyPeriodMode === 'month' && selectedMonth !== null
+                          ? monthlyUnitMetrics.leftByLineMonth[l.title]?.[selectedMonth] || 0
+                          : monthlyUnitMetrics.leftByLine[l.title] || 0;
+                      return s + u;
+                    }, 0)
+                    .toLocaleString()}{' '}
+                  pcs
+                </strong>
+              </p>
             </div>
             <div className="p-3 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 rounded-2xl">
               <Package className="w-5 h-5" />
@@ -832,14 +1060,29 @@ export default function InventorySummaryTab({
           <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                Merchandise Inventory Lines
+                {monthlyPeriodMode === 'day'
+                  ? `Units Sold (${selectedDay})`
+                  : monthlyPeriodMode === 'month' && selectedMonth !== null
+                  ? `Units Sold (${MONTHS_SHORT[selectedMonth]} ${year})`
+                  : `Units Sold (Full Year ${year})`}
               </span>
-              <div className="text-xl sm:text-2xl font-headline font-black text-neutral-900 dark:text-white font-mono">
-                {filteredLines.length}
+              <div className="text-xl sm:text-2xl font-headline font-black text-sky-700 dark:text-sky-400 font-mono">
+                {(monthlyPeriodMode === 'day'
+                  ? filteredLines.reduce((s, l) => s + (monthlyUnitMetrics.daySalesByLine[l.title]?.soldQty || 0), 0)
+                  : monthlyPeriodMode === 'month' && selectedMonth !== null
+                  ? filteredLines.reduce(
+                      (s, l) => s + (monthlyUnitMetrics.soldByLineMonth[l.title]?.[selectedMonth] || 0),
+                      0
+                    )
+                  : filteredLines.reduce((s, l) => s + (monthlyUnitMetrics.soldByLineYear[l.title] || 0), 0)
+                ).toLocaleString()}{' '}
+                pcs
               </div>
-              <p className="text-[10px] text-neutral-500">{totalTxCount} linked stock / CV records</p>
+              <p className="text-[10px] text-neutral-500">
+                {filteredLines.length} lines • {totalTxCount} linked records
+              </p>
             </div>
-            <div className="p-3 bg-primary/10 text-primary dark:text-secondary rounded-2xl">
+            <div className="p-3 bg-sky-500/10 text-sky-700 dark:text-sky-400 rounded-2xl">
               <Layers className="w-5 h-5" />
             </div>
           </div>
@@ -1305,8 +1548,250 @@ export default function InventorySummaryTab({
         </div>
       ) : (
         <div className="rounded-3xl border border-outline-variant/60 bg-white dark:bg-surface-container-low shadow-xs overflow-hidden">
+          {/* Period Filter Bar: Full Year (YTD) | By Month | By Day */}
+          <div className="px-4 py-3 border-b border-outline-variant/50 bg-neutral-50/70 dark:bg-surface-container flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 mr-1">
+                Period:
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMonthlyPeriodMode('year');
+                  handleSelectMonth(null);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  monthlyPeriodMode === 'year' && selectedMonth === null
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                Full Year ({year})
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetM = selectedMonth !== null ? selectedMonth : new Date().getMonth();
+                  setMonthlyPeriodMode('month');
+                  handleSelectMonth(targetM);
+                }}
+                className={`px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  monthlyPeriodMode === 'month' && selectedMonth !== null
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                By Month
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedMonth(null);
+                  setSelectedMonthItem(null);
+                  setMonthlyPeriodMode('day');
+                }}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  monthlyPeriodMode === 'day'
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                <Calendar className="w-3.5 h-3.5" />
+                <span>By Day</span>
+              </button>
+
+              {monthlyPeriodMode === 'day' && (
+                <div className="flex flex-wrap items-center gap-1.5 ml-1 pl-2 border-l border-outline-variant/50">
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedDay(-1)}
+                    className="p-1.5 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                    title="Previous day"
+                  >
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                  </button>
+                  <input
+                    type="date"
+                    value={selectedDay}
+                    onChange={(e) => setSelectedDay(e.target.value)}
+                    className="px-2.5 py-1 rounded-xl border border-emerald-500/50 bg-white dark:bg-neutral-900 text-xs font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    title="Click to pick a day"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedDay(1)}
+                    className="p-1.5 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                    title="Next day"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDay(new Date().toISOString().slice(0, 10))}
+                    className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-bold hover:bg-emerald-500/20 cursor-pointer"
+                  >
+                    Today
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {monthlyPeriodMode === 'year' && selectedMonth === null && (
+              <span className="text-[11px] text-neutral-500">
+                Click any month header to inspect monthly units sold &amp; left, or switch to <strong>By Day</strong>
+              </span>
+            )}
+          </div>
+
+          {monthlyPeriodMode === 'day' && monthlyUnitMetrics.recordedSalesDays.length > 0 && (
+            <div className="px-4 py-2 border-b border-outline-variant/40 bg-white/60 dark:bg-surface-container-low/60 flex items-center gap-1.5 overflow-x-auto custom-scrollbar">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 shrink-0 mr-1">
+                Sales Days ({year}):
+              </span>
+              {monthlyUnitMetrics.recordedSalesDays.slice(0, 20).map((dItem) => {
+                const isActive = selectedDay === dItem.dateKey;
+                const dObj = new Date(`${dItem.dateKey}T00:00:00`);
+                const label = isNaN(dObj.getTime())
+                  ? dItem.dateKey
+                  : dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                return (
+                  <button
+                    key={dItem.dateKey}
+                    type="button"
+                    onClick={() => setSelectedDay(dItem.dateKey)}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold shrink-0 transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-[#064e3b] text-white shadow-xs'
+                        : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-outline-variant/40'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    <span className={`text-[10px] font-mono ${isActive ? 'text-emerald-200' : 'text-sky-600 dark:text-sky-400'}`}>
+                      ({dItem.qty})
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className={`overflow-x-auto custom-scrollbar transition-all duration-300 ease-in-out ${isFadingMonths ? 'opacity-25 scale-[0.995]' : 'opacity-100 scale-100'}`}>
-            {selectedMonth === null ? (
+            {monthlyPeriodMode === 'day' ? (
+              <table className="w-full text-xs text-left border-collapse">
+                <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
+                  <tr>
+                    <th className="p-3 min-w-[230px] border-r border-outline-variant/40">Merchandise Inventory</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-300">
+                      Sold ({selectedDay})
+                    </th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">
+                      Sales Value (₱)
+                    </th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300">
+                      Units Left
+                    </th>
+                    <th className="p-3 text-right whitespace-nowrap">Records</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-outline-variant/35">
+                  {filteredLines.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-neutral-500 italic">
+                        No merchandise inventory accounts found.
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredLines.map((line) => {
+                      const dayData = monthlyUnitMetrics.daySalesByLine[line.title] || {
+                        soldQty: 0,
+                        totalSelling: 0,
+                        entries: [],
+                      };
+                      const leftUnits = monthlyUnitMetrics.leftByLineDay[line.title] || 0;
+                      const cleanLabel = line.title.replace(/^Merchandise Inventory\s*-\s*/i, '');
+                      return (
+                        <tr
+                          key={line.title}
+                          onClick={() => {
+                            if (dayData.entries.length > 0) {
+                              setSoldDetailRow({
+                                item_name: line.title,
+                                size: selectedDay,
+                                soldQty: dayData.soldQty,
+                                entries: dayData.entries,
+                              });
+                            }
+                          }}
+                          className={`transition-colors ${
+                            dayData.entries.length > 0
+                              ? 'hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 cursor-pointer'
+                              : 'hover:bg-neutral/5'
+                          }`}
+                        >
+                          <td className="p-3 border-r border-outline-variant/40 font-bold text-on-surface dark:text-white">
+                            {line.title}
+                          </td>
+                          <td className="p-3 text-right font-mono font-bold whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400">
+                            {dayData.soldQty > 0 ? `${dayData.soldQty.toLocaleString()} pcs` : '—'}
+                          </td>
+                          <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-700 dark:text-neutral-300">
+                            {dayData.totalSelling > 0 ? fmt(dayData.totalSelling) : '—'}
+                          </td>
+                          <td className="p-3 text-right font-mono font-black whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400">
+                            {leftUnits.toLocaleString()} pcs
+                          </td>
+                          <td className="p-3 text-right whitespace-nowrap">
+                            {dayData.entries.length > 0 ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20">
+                                {dayData.entries.length} {dayData.entries.length === 1 ? 'sale' : 'sales'} ({cleanLabel}) →
+                              </span>
+                            ) : (
+                              <span className="text-neutral-400 italic text-[11px]">No sales</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })
+                  )}
+                </tbody>
+                {filteredLines.length > 0 && (
+                  <tfoot className="bg-[#064e3b] text-white font-mono font-black text-xs border-t-2 border-emerald-800">
+                    <tr>
+                      <td className="p-3 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                        Total ({selectedDay})
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-sky-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.daySalesByLine[l.title]?.soldQty || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
+                        {fmt(
+                          filteredLines.reduce(
+                            (s, l) => s + (monthlyUnitMetrics.daySalesByLine[l.title]?.totalSelling || 0),
+                            0
+                          )
+                        )}
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-emerald-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.leftByLineDay[l.title] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap text-emerald-200">
+                        {filteredLines.reduce(
+                          (s, l) => s + (monthlyUnitMetrics.daySalesByLine[l.title]?.entries.length || 0),
+                          0
+                        )}{' '}
+                        sales
+                      </td>
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            ) : selectedMonth === null ? (
               <table className="w-full text-[10.5px] text-left border-collapse">
                 <thead className="bg-neutral-50 dark:bg-surface-container text-[9.5px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
                   <tr>
@@ -1328,12 +1813,18 @@ export default function InventorySummaryTab({
                     <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-l border-outline-variant/40">
                       Ending
                     </th>
+                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-sky-50/70 dark:bg-sky-950/30 text-sky-800 dark:text-sky-300 border-l border-outline-variant/40">
+                      Sold (YTD)
+                    </th>
+                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-l border-outline-variant/40">
+                      Units Left
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-outline-variant/35">
                   {filteredLines.length === 0 ? (
                     <tr>
-                      <td colSpan={14} className="p-8 text-center text-neutral-500 italic">
+                      <td colSpan={16} className="p-8 text-center text-neutral-500 italic">
                         No merchandise inventory accounts found.
                       </td>
                     </tr>
@@ -1341,6 +1832,8 @@ export default function InventorySummaryTab({
                     filteredLines.map((line) => {
                       const ending = Number(line.current?.[11]) || 0;
                       const txCount = line.transactions?.length || 0;
+                      const soldYtd = monthlyUnitMetrics.soldByLineYear[line.title] || 0;
+                      const leftUnits = monthlyUnitMetrics.leftByLineDay[line.title] || 0;
                       return (
                         <tr key={line.title} className="hover:bg-neutral/5 transition-colors">
                           <td className="px-2.5 py-2 border-r border-outline-variant/40">
@@ -1362,6 +1855,7 @@ export default function InventorySummaryTab({
                           </td>
                           {MONTHS_SHORT.map((m, idx) => {
                             const val = Number(line.current?.[idx]) || 0;
+                            const mSold = monthlyUnitMetrics.soldByLineMonth[line.title]?.[idx] || 0;
                             return (
                               <td
                                 key={m}
@@ -1373,9 +1867,14 @@ export default function InventorySummaryTab({
                                     ? 'text-neutral-800 dark:text-neutral-200 font-medium'
                                     : 'text-neutral-400'
                                 }`}
-                                title={`Click to open ${MONTHS_FULL[idx]} ${year}`}
+                                title={`Click to open ${MONTHS_FULL[idx]} ${year} (${mSold} sold)`}
                               >
-                                {val === 0 ? '—' : fmt(val)}
+                                <div>{val === 0 ? '—' : fmt(val)}</div>
+                                {mSold > 0 && (
+                                  <div className="text-[9px] text-sky-600 dark:text-sky-400 font-semibold leading-tight">
+                                    -{mSold} sold
+                                  </div>
+                                )}
                               </td>
                             );
                           })}
@@ -1387,6 +1886,12 @@ export default function InventorySummaryTab({
                             }`}
                           >
                             {fmt(ending)}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-bold whitespace-nowrap bg-sky-50/40 dark:bg-sky-950/20 border-l border-outline-variant/40 text-sky-700 dark:text-sky-400">
+                            {soldYtd > 0 ? `${soldYtd.toLocaleString()} pcs` : '—'}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-black whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20 border-l border-outline-variant/40 text-emerald-700 dark:text-emerald-400">
+                            {leftUnits.toLocaleString()} pcs
                           </td>
                         </tr>
                       );
@@ -1407,6 +1912,18 @@ export default function InventorySummaryTab({
                       <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-emerald-200">
                         {fmt(totalEnding)}
                       </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-sky-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.soldByLineYear[l.title] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-emerald-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.leftByLine[l.title] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
+                      </td>
                     </tr>
                   </tfoot>
                 )}
@@ -1416,7 +1933,7 @@ export default function InventorySummaryTab({
                 <thead>
                   {/* Merged Month Header Row (Level 2: All Merchandise in Selected Month) */}
                   <tr className="bg-[#064e3b] text-white border-b border-emerald-800">
-                    <th colSpan={6} className="px-4 py-3">
+                    <th colSpan={7} className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <button
                           type="button"
@@ -1457,7 +1974,12 @@ export default function InventorySummaryTab({
                   </tr>
                   <tr className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
                     <th className="p-3 min-w-[240px] border-r border-outline-variant/40">Merchandise Inventory</th>
-                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Qty</th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-300">
+                      Sold ({MONTHS_SHORT[selectedMonth]})
+                    </th>
+                    <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300">
+                      Units Left
+                    </th>
                     <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Costs (₱)</th>
                     <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Purchases / Selling (₱)</th>
                     <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">{MONTHS_SHORT[selectedMonth]} Balance (₱)</th>
@@ -1469,7 +1991,7 @@ export default function InventorySummaryTab({
                 <tbody className="divide-y divide-outline-variant/35">
                   {monthDetailRows.length === 0 ? (
                     <tr>
-                      <td colSpan={6} className="p-8 text-center text-neutral-500 italic">
+                      <td colSpan={7} className="p-8 text-center text-neutral-500 italic">
                         No merchandise inventory accounts found.
                       </td>
                     </tr>
@@ -1484,8 +2006,11 @@ export default function InventorySummaryTab({
                         <td className="p-3 border-r border-outline-variant/40 font-bold text-on-surface dark:text-white">
                           {row.line.title}
                         </td>
-                        <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-700 dark:text-neutral-300">
-                          {row.soldQty === 0 ? '—' : row.soldQty}
+                        <td className="p-3 text-right font-mono font-bold whitespace-nowrap border-r border-outline-variant/40 text-sky-700 dark:text-sky-400">
+                          {row.soldQty === 0 ? '—' : `${row.soldQty.toLocaleString()} pcs`}
+                        </td>
+                        <td className="p-3 text-right font-mono font-black whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400">
+                          {(monthlyUnitMetrics.leftByLineMonth[row.line.title]?.[selectedMonth] || 0).toLocaleString()} pcs
                         </td>
                         <td className="p-3 text-right font-mono whitespace-nowrap border-r border-outline-variant/40 text-neutral-600 dark:text-neutral-300">
                           {row.totalItemCost === 0 ? '—' : fmt(row.totalItemCost)}
@@ -1511,8 +2036,14 @@ export default function InventorySummaryTab({
                       <td className="p-3 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
                         Total ({MONTHS_FULL[selectedMonth]} {year})
                       </td>
-                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
-                        {monthDetailRows.reduce((s, r) => s + r.soldQty, 0)}
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-sky-200">
+                        {monthDetailRows.reduce((s, r) => s + r.soldQty, 0).toLocaleString()} pcs
+                      </td>
+                      <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60 text-emerald-200">
+                        {monthDetailRows
+                          .reduce((s, r) => s + (monthlyUnitMetrics.leftByLineMonth[r.line.title]?.[selectedMonth] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
                       </td>
                       <td className="p-3 text-right whitespace-nowrap border-r border-emerald-700/60">
                         {fmt(monthDetailRows.reduce((s, r) => s + r.totalItemCost, 0))}
