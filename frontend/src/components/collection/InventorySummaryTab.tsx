@@ -2239,8 +2239,14 @@ export default function InventorySummaryTab({
               <table className="w-full text-[10.5px] text-left border-collapse">
                 <thead className="bg-neutral-50 dark:bg-surface-container text-[9.5px] font-bold uppercase tracking-wider text-neutral-500 border-b border-outline-variant/60">
                   <tr>
-                    <th className="px-2.5 py-2.5 min-w-[165px] max-w-[210px] border-r border-outline-variant/40">
+                    <th className="sticky left-0 z-20 bg-neutral-50 dark:bg-surface-container px-2.5 py-2.5 min-w-[165px] max-w-[210px] border-r border-outline-variant/40 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]">
                       Merchandise Inventory
+                    </th>
+                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-sky-50/70 dark:bg-sky-950/30 text-sky-800 dark:text-sky-300 border-r border-outline-variant/40">
+                      Sold (YTD)
+                    </th>
+                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-r border-outline-variant/40">
+                      Units Left
                     </th>
                     {MONTHS_SHORT.map((m, idx) => (
                       <th key={m} className="px-1 py-2 text-right whitespace-nowrap">
@@ -2256,12 +2262,6 @@ export default function InventorySummaryTab({
                     ))}
                     <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-l border-outline-variant/40">
                       Ending
-                    </th>
-                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-sky-50/70 dark:bg-sky-950/30 text-sky-800 dark:text-sky-300 border-l border-outline-variant/40">
-                      Sold (YTD)
-                    </th>
-                    <th className="px-2 py-2.5 text-right whitespace-nowrap bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 border-l border-outline-variant/40">
-                      Units Left
                     </th>
                   </tr>
                 </thead>
@@ -2279,8 +2279,8 @@ export default function InventorySummaryTab({
                       const soldYtd = monthlyUnitMetrics.soldByLineYear[line.title] || 0;
                       const leftUnits = monthlyUnitMetrics.leftByLineDay[line.title] || 0;
                       return (
-                        <tr key={line.title} className="hover:bg-neutral/5 transition-colors">
-                          <td className="px-2.5 py-2 border-r border-outline-variant/40">
+                        <tr key={line.title} className="hover:bg-neutral/5 transition-colors group">
+                          <td className="sticky left-0 z-10 bg-white dark:bg-surface-container-low group-hover:bg-neutral-50 dark:group-hover:bg-neutral-800/80 px-2.5 py-2 border-r border-outline-variant/40 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.06)]">
                             <div className="flex items-center justify-between gap-1.5">
                               <span className="font-bold text-[11px] text-on-surface dark:text-white leading-tight">
                                 {line.title}
@@ -2296,6 +2296,12 @@ export default function InventorySummaryTab({
                                 </button>
                               )}
                             </div>
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-bold whitespace-nowrap bg-sky-50/40 dark:bg-sky-950/20 border-r border-outline-variant/40 text-sky-700 dark:text-sky-400">
+                            {soldYtd > 0 ? `${soldYtd.toLocaleString()} pcs` : '—'}
+                          </td>
+                          <td className="px-2 py-2 text-right font-mono font-black whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20 border-r border-outline-variant/40 text-emerald-700 dark:text-emerald-400">
+                            {leftUnits.toLocaleString()} pcs
                           </td>
                           {MONTHS_SHORT.map((m, idx) => {
                             const val = Number(line.current?.[idx]) || 0;
@@ -2331,12 +2337,6 @@ export default function InventorySummaryTab({
                           >
                             {fmt(ending)}
                           </td>
-                          <td className="px-2 py-2 text-right font-mono font-bold whitespace-nowrap bg-sky-50/40 dark:bg-sky-950/20 border-l border-outline-variant/40 text-sky-700 dark:text-sky-400">
-                            {soldYtd > 0 ? `${soldYtd.toLocaleString()} pcs` : '—'}
-                          </td>
-                          <td className="px-2 py-2 text-right font-mono font-black whitespace-nowrap bg-emerald-50/40 dark:bg-emerald-950/20 border-l border-outline-variant/40 text-emerald-700 dark:text-emerald-400">
-                            {leftUnits.toLocaleString()} pcs
-                          </td>
                         </tr>
                       );
                     })
@@ -2345,8 +2345,20 @@ export default function InventorySummaryTab({
                 {filteredLines.length > 0 && (
                   <tfoot className="bg-[#064e3b] text-white font-mono font-black text-[10.5px] border-t-2 border-emerald-800">
                     <tr>
-                      <td className="px-2.5 py-2.5 border-r border-emerald-700/60 font-headline uppercase tracking-wider">
+                      <td className="sticky left-0 z-20 bg-[#064e3b] px-2.5 py-2.5 border-r border-emerald-700/60 font-headline uppercase tracking-wider shadow-[2px_0_4px_-2px_rgba(0,0,0,0.2)]">
                         Total: Inventories
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-r border-emerald-700/60 text-sky-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.soldByLineYear[l.title] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
+                      </td>
+                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-r border-emerald-700/60 text-emerald-200">
+                        {filteredLines
+                          .reduce((s, l) => s + (monthlyUnitMetrics.leftByLine[l.title] || 0), 0)
+                          .toLocaleString()}{' '}
+                        pcs
                       </td>
                       {totalsByMonth.cur.map((val, idx) => (
                         <td key={idx} className="px-1.5 py-2.5 text-right whitespace-nowrap">
@@ -2355,18 +2367,6 @@ export default function InventorySummaryTab({
                       ))}
                       <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-emerald-200">
                         {fmt(totalEnding)}
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-sky-200">
-                        {filteredLines
-                          .reduce((s, l) => s + (monthlyUnitMetrics.soldByLineYear[l.title] || 0), 0)
-                          .toLocaleString()}{' '}
-                        pcs
-                      </td>
-                      <td className="px-2 py-2.5 text-right whitespace-nowrap border-l border-emerald-700/60 text-emerald-200">
-                        {filteredLines
-                          .reduce((s, l) => s + (monthlyUnitMetrics.leftByLine[l.title] || 0), 0)
-                          .toLocaleString()}{' '}
-                        pcs
                       </td>
                     </tr>
                   </tfoot>
