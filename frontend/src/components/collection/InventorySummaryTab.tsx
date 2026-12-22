@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { createPortal } from 'react-dom';
 import api from '@/lib/api';
+import { compareMerchandiseSizes } from '@/lib/utils';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
 import { Skeleton, SkeletonCard } from '@/components/ui/Skeleton';
 import type { CollectionItem } from '@/types/collection';
@@ -96,6 +97,7 @@ export default function InventorySummaryTab({
   const [ledgerPageSize, setLedgerPageSize] = useState<number>(10);
   const [isLedgerExpandedAll, setIsLedgerExpandedAll] = useState(false);
   const [viewMode, setViewMode] = useState<'physical' | 'monthly'>('physical');
+  const [physicalPeriodMode, setPhysicalPeriodMode] = useState<'year' | 'month' | 'day'>('month');
   const [monthlyPeriodMode, setMonthlyPeriodMode] = useState<'year' | 'month' | 'day'>('year');
   const [selectedDay, setSelectedDay] = useState<string>(() => new Date().toISOString().slice(0, 10));
   const [selectedPhysicalMonth, setSelectedPhysicalMonth] = useState<number>(() =>
@@ -447,6 +449,16 @@ export default function InventorySummaryTab({
     const itemOnlyMap = new Map<string, number>();
     const exactEntriesMap = new Map<string, SoldDetailEntry[]>();
     const itemOnlyEntriesMap = new Map<string, SoldDetailEntry[]>();
+    const exactDayMap = new Map<string, number>();
+    const itemOnlyDayMap = new Map<string, number>();
+    const exactDayEntriesMap = new Map<string, SoldDetailEntry[]>();
+    const itemOnlyDayEntriesMap = new Map<string, SoldDetailEntry[]>();
+    const exactAfterDayInMonthMap = new Map<string, number>();
+    const itemOnlyAfterDayInMonthMap = new Map<string, number>();
+
+    const selDayObj = selectedDay ? new Date(`${selectedDay}T00:00:00`) : null;
+    const selDayYear = selDayObj && !isNaN(selDayObj.getTime()) ? selDayObj.getFullYear() : year;
+    const selDayMonth = selDayObj && !isNaN(selDayObj.getTime()) ? selDayObj.getMonth() : new Date().getMonth();
 
     for (const col of collections) {
       if ((col.status || '').toLowerCase() === 'cancelled') continue;
@@ -461,6 +473,7 @@ export default function InventorySummaryTab({
           })();
       const colYear = parsed.year ? Number(parsed.year) : null;
       const colMonth = parsed.month;
+      const colDateKey = parsed.dateKey || (col.date ? String(col.date).slice(0, 10) : '');
       if (colYear === null || colMonth === null || colMonth === undefined) continue;
       if (colYear !== year && colYear !== year - 1) continue;
 
@@ -474,7 +487,7 @@ export default function InventorySummaryTab({
         if (!itemKey) continue;
         const unitSelling = parseFloat(String(it.selling_price ?? (it as any).unit_price ?? 0)) || 0;
         const entry: SoldDetailEntry = {
-          date: parsed.dateKey || (col.date ? String(col.date).slice(0, 10) : 'N/A'),
+          date: colDateKey || 'N/A',
           or_no: col.or_no ? `OR #${String(col.or_no).replace(/^INV#\s*/i, '')}` : 'OR',
           payor_name: col.payor_name || 'Customer',
           item: `${it.item || ''}${it.size ? ` (${it.size})` : ''}`.trim(),
@@ -489,10 +502,37 @@ export default function InventorySummaryTab({
         itemOnlyMap.set(itemOnlyKey, (itemOnlyMap.get(itemOnlyKey) || 0) + qty);
         exactEntriesMap.set(exactKey, [...(exactEntriesMap.get(exactKey) || []), entry]);
         itemOnlyEntriesMap.set(itemOnlyKey, [...(itemOnlyEntriesMap.get(itemOnlyKey) || []), entry]);
+
+        if (selectedDay && colDateKey === selectedDay) {
+          const dExactKey = `${itemKey}::${sizeKey}`;
+          exactDayMap.set(dExactKey, (exactDayMap.get(dExactKey) || 0) + qty);
+          itemOnlyDayMap.set(itemKey, (itemOnlyDayMap.get(itemKey) || 0) + qty);
+          exactDayEntriesMap.set(dExactKey, [...(exactDayEntriesMap.get(dExactKey) || []), entry]);
+          itemOnlyDayEntriesMap.set(itemKey, [...(itemOnlyDayEntriesMap.get(itemKey) || []), entry]);
+        }
+
+        if (selectedDay && colYear === selDayYear && colMonth === selDayMonth && colDateKey > selectedDay) {
+          const aExactKey = `${itemKey}::${sizeKey}`;
+          exactAfterDayInMonthMap.set(aExactKey, (exactAfterDayInMonthMap.get(aExactKey) || 0) + qty);
+          itemOnlyAfterDayInMonthMap.set(itemKey, (itemOnlyAfterDayInMonthMap.get(itemKey) || 0) + qty);
+        }
       }
     }
-    return { exactMap, itemOnlyMap, exactEntriesMap, itemOnlyEntriesMap };
-  }, [collections, parseDate, year]);
+    return {
+      exactMap,
+      itemOnlyMap,
+      exactEntriesMap,
+      itemOnlyEntriesMap,
+      exactDayMap,
+      itemOnlyDayMap,
+      exactDayEntriesMap,
+      itemOnlyDayEntriesMap,
+      exactAfterDayInMonthMap,
+      itemOnlyAfterDayInMonthMap,
+      selDayYear,
+      selDayMonth,
+    };
+  }, [collections, parseDate, year, selectedDay]);
 
   const allPhysicalRows = useMemo(() => {
     const getSold = (itemKey: string, sizeKey: string, y: number, m: number) =>
@@ -535,12 +575,17 @@ export default function InventorySummaryTab({
           runningEnd = rec?.ending_override !== null && rec?.ending_override !== undefined ? rec.ending_override : computed;
         }
 
-        // Roll forward current year (Jan..Dec) and pick selectedPhysicalMonth
+        // Roll forward current year (Jan..Dec) and pick selectedPhysicalMonth, Full Year, and Selected Day
         let begCount = 0;
         let stockIn = 0;
         let soldQty = 0;
         let endingCount = 0;
         let isManualEnding = false;
+        const yearBegCount = runningEnd;
+        let yearStockIn = 0;
+        let yearSoldQty = 0;
+        const yearSoldEntries: any[] = [];
+        const monthEndByM: number[] = Array(12).fill(0);
 
         for (let m = 0; m < 12; m++) {
           if (isZeroStockPeriod(year, m)) {
@@ -551,6 +596,7 @@ export default function InventorySummaryTab({
               endingCount = 0;
               isManualEnding = false;
             }
+            monthEndByM[m] = 0;
             runningEnd = 0;
             continue;
           }
@@ -565,6 +611,10 @@ export default function InventorySummaryTab({
           const hasStoredEnd = rec?.ending_override !== null && rec?.ending_override !== undefined;
           const mManual = hasDraftEnd || hasStoredEnd;
           const mEnd = hasDraftEnd ? draft!.ending! : hasStoredEnd ? rec!.ending_override! : computed;
+          yearStockIn += mIn;
+          yearSoldQty += mSold;
+          yearSoldEntries.push(...getSoldEntries(itemKey, sizeKey, year, m));
+          monthEndByM[m] = mEnd;
           if (m === selectedPhysicalMonth) {
             begCount = mBeg;
             stockIn = mIn;
@@ -574,6 +624,66 @@ export default function InventorySummaryTab({
           }
           runningEnd = mEnd;
         }
+        const yearEndingCount = runningEnd;
+
+        const daySoldQty = sizeKey
+          ? soldQtyByCatalogMonth.exactDayMap.get(`${itemKey}::${sizeKey}`) || 0
+          : soldQtyByCatalogMonth.exactDayMap.get(`${itemKey}::`) ||
+            soldQtyByCatalogMonth.itemOnlyDayMap.get(itemKey) ||
+            0;
+        const daySoldEntries = sizeKey
+          ? soldQtyByCatalogMonth.exactDayEntriesMap.get(`${itemKey}::${sizeKey}`) || []
+          : soldQtyByCatalogMonth.exactDayEntriesMap.get(`${itemKey}::`) ||
+            soldQtyByCatalogMonth.itemOnlyDayEntriesMap.get(itemKey) ||
+            [];
+        const afterDaySold = sizeKey
+          ? soldQtyByCatalogMonth.exactAfterDayInMonthMap.get(`${itemKey}::${sizeKey}`) || 0
+          : soldQtyByCatalogMonth.exactAfterDayInMonthMap.get(`${itemKey}::`) ||
+            soldQtyByCatalogMonth.itemOnlyAfterDayInMonthMap.get(itemKey) ||
+            0;
+        const dayMonthEnd =
+          soldQtyByCatalogMonth.selDayYear === year &&
+          soldQtyByCatalogMonth.selDayMonth >= 0 &&
+          soldQtyByCatalogMonth.selDayMonth <= 11
+            ? monthEndByM[soldQtyByCatalogMonth.selDayMonth] ?? yearEndingCount
+            : yearEndingCount;
+        const dayEndingCount = dayMonthEnd + afterDaySold;
+        const dayBegCount = dayEndingCount + daySoldQty;
+
+        const activeBegCount =
+          physicalPeriodMode === 'year'
+            ? yearBegCount
+            : physicalPeriodMode === 'day'
+            ? dayBegCount
+            : begCount;
+        const activeStockIn =
+          physicalPeriodMode === 'year'
+            ? yearStockIn
+            : physicalPeriodMode === 'day'
+            ? 0
+            : stockIn;
+        const activeSoldQty =
+          physicalPeriodMode === 'year'
+            ? yearSoldQty
+            : physicalPeriodMode === 'day'
+            ? daySoldQty
+            : isZeroStockPeriod(year, selectedPhysicalMonth)
+            ? 0
+            : soldQty;
+        const activeSoldEntries =
+          physicalPeriodMode === 'year'
+            ? yearSoldEntries
+            : physicalPeriodMode === 'day'
+            ? daySoldEntries
+            : isZeroStockPeriod(year, selectedPhysicalMonth)
+            ? []
+            : getSoldEntries(itemKey, sizeKey, year, selectedPhysicalMonth);
+        const activeEndingCount =
+          physicalPeriodMode === 'year'
+            ? yearEndingCount
+            : physicalPeriodMode === 'day'
+            ? dayEndingCount
+            : endingCount;
 
         const unitCost =
           year === 2025 && Number(c.cost_price_2025) > 0
@@ -589,21 +699,26 @@ export default function InventorySummaryTab({
           description: String(c.description || '').trim(),
           size,
           category: String(c.category || 'Merchandise').trim(),
-          begCount,
-          stockIn,
-          soldQty,
-          soldEntries: isZeroStockPeriod(year, selectedPhysicalMonth)
-            ? []
-            : getSoldEntries(itemKey, sizeKey, year, selectedPhysicalMonth),
-          endingCount,
-          isManualEnding,
+          begCount: activeBegCount,
+          stockIn: activeStockIn,
+          soldQty: activeSoldQty,
+          soldEntries: activeSoldEntries,
+          endingCount: activeEndingCount,
+          isManualEnding: physicalPeriodMode === 'month' ? isManualEnding : false,
           unitCost,
           unitSelling,
-          totalCostValue: Math.round(endingCount * unitCost * 100) / 100,
-          totalRetailValue: Math.round(endingCount * unitSelling * 100) / 100,
+          totalCostValue: Math.round(activeEndingCount * unitCost * 100) / 100,
+          totalRetailValue: Math.round(activeEndingCount * unitSelling * 100) / 100,
         };
+      })
+      .sort((a, b) => {
+        const nameCmp = a.item_name.localeCompare(b.item_name, undefined, { sensitivity: 'base' });
+        if (nameCmp !== 0) return nameCmp;
+        const descCmp = a.description.localeCompare(b.description, undefined, { sensitivity: 'base' });
+        if (descCmp !== 0) return descCmp;
+        return compareMerchandiseSizes(a.size, b.size);
       });
-  }, [catalogItems, soldQtyByCatalogMonth, monthlyCounts, draftCounts, year, selectedPhysicalMonth]);
+  }, [catalogItems, soldQtyByCatalogMonth, monthlyCounts, draftCounts, year, selectedPhysicalMonth, physicalPeriodMode]);
 
   const physicalRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -975,7 +1090,13 @@ export default function InventorySummaryTab({
           <div className="p-4 sm:p-5 rounded-3xl bg-surface-container-lowest dark:bg-surface-container-low border border-outline-variant/60 shadow-xs flex items-center justify-between">
             <div className="space-y-1">
               <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
-                Ending Physical Count ({MONTHS_SHORT[selectedPhysicalMonth]} {year})
+                Ending Physical Count (
+                {physicalPeriodMode === 'year'
+                  ? `Full Year ${year}`
+                  : physicalPeriodMode === 'day'
+                  ? selectedDay
+                  : `${MONTHS_SHORT[selectedPhysicalMonth]} ${year}`}
+                )
               </span>
               <div className="text-xl sm:text-2xl font-headline font-black text-emerald-700 dark:text-emerald-400 font-mono">
                 {physicalTotals.ending.toLocaleString()} units
@@ -1199,28 +1320,36 @@ export default function InventorySummaryTab({
               <div>
                 <div className="flex items-center gap-2">
                   <h4 className="font-headline text-xs font-black uppercase tracking-wider text-on-surface dark:text-white">
-                    Monthly Physical Count &amp; Valuation — {MONTHS_FULL[selectedPhysicalMonth]} {year}
+                    {physicalPeriodMode === 'year'
+                      ? `Full Year Physical Count & Valuation — ${year}`
+                      : physicalPeriodMode === 'day'
+                      ? `Daily Physical Count & Valuation — ${selectedDay}`
+                      : `Monthly Physical Count & Valuation — ${MONTHS_FULL[selectedPhysicalMonth]} ${year}`}
                   </h4>
-                  {isMonthSaved ? (
+                  {physicalPeriodMode === 'month' && isMonthSaved ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25">
                       <Lock className="w-3 h-3" />
                       <span>Saved</span>
                     </span>
-                  ) : hasUnsavedPhysicalEdits ? (
+                  ) : physicalPeriodMode === 'month' && hasUnsavedPhysicalEdits ? (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300">
                       Unsaved edits
                     </span>
                   ) : null}
                 </div>
                 <p className="text-[11px] text-neutral-500">
-                  Edit + Stock In or End Count directly, then click Save {MONTHS_SHORT[selectedPhysicalMonth]} {year} to lock that month&apos;s total and carry it forward.
+                  {physicalPeriodMode === 'year'
+                    ? `Full year summary of Beginning, + Stock In, - Sold, and Ending units for ${year}.`
+                    : physicalPeriodMode === 'day'
+                    ? `Daily snapshot showing units sold on ${selectedDay} and remaining End Count.`
+                    : `Edit + Stock In or End Count directly, then click Save ${MONTHS_SHORT[selectedPhysicalMonth]} ${year} to lock that month's total and carry it forward.`}
                 </p>
               </div>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-mono px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 font-bold">
                   {physicalRows.length} {physicalRows.length === 1 ? 'item' : 'items'}
                 </span>
-                {isPreStartMonth ? (
+                {physicalPeriodMode !== 'month' ? null : isPreStartMonth ? (
                   <span className="px-3 py-1.5 rounded-xl bg-neutral-100 dark:bg-neutral-800 text-[11px] font-bold text-neutral-500">
                     Starts Nov 2026
                   </span>
@@ -1247,31 +1376,142 @@ export default function InventorySummaryTab({
                 )}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-1">
-              {MONTHS_SHORT.map((m, mIdx) => {
-                const isActive = selectedPhysicalMonth === mIdx;
-                const isSavedPill = savedMonthsSet.has(mIdx);
-                return (
+
+            {/* Period Mode Selector: Full Year | By Month | By Day */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 mr-1">
+                Period:
+              </span>
+              <button
+                type="button"
+                onClick={() => setPhysicalPeriodMode('year')}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  physicalPeriodMode === 'year'
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                Full Year ({year})
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhysicalPeriodMode('month')}
+                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  physicalPeriodMode === 'month'
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                By Month
+              </button>
+              <button
+                type="button"
+                onClick={() => setPhysicalPeriodMode('day')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                  physicalPeriodMode === 'day'
+                    ? 'bg-[#064e3b] text-white shadow-xs'
+                    : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                }`}
+              >
+                <Calendar className="w-3 h-3" />
+                <span>By Day</span>
+              </button>
+
+              {physicalPeriodMode === 'day' && (
+                <div className="flex flex-wrap items-center gap-1.5 ml-1 pl-2 border-l border-outline-variant/50">
                   <button
-                    key={m}
                     type="button"
-                    onClick={() => setSelectedPhysicalMonth(mIdx)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-[#064e3b] text-white shadow-xs'
-                        : isSavedPill
-                        ? 'bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800/60 hover:bg-emerald-100/70'
-                        : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
-                    }`}
+                    onClick={() => shiftSelectedDay(-1)}
+                    className="p-1 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                    title="Previous day"
                   >
-                    <span>{m}</span>
-                    {isSavedPill && (
-                      <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-300' : 'bg-emerald-500'}`} />
-                    )}
+                    <ChevronLeft className="w-3.5 h-3.5" />
                   </button>
-                );
-              })}
+                  <input
+                    type="date"
+                    value={selectedDay}
+                    onChange={(e) => setSelectedDay(e.target.value)}
+                    className="px-2 py-0.5 rounded-xl border border-emerald-500/50 bg-white dark:bg-neutral-900 text-[11px] font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    title="Click to pick a day"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => shiftSelectedDay(1)}
+                    className="p-1 rounded-lg border border-outline-variant/60 bg-white dark:bg-neutral-800 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+                    title="Next day"
+                  >
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedDay(new Date().toISOString().slice(0, 10))}
+                    className="px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25 text-[11px] font-bold hover:bg-emerald-500/20 cursor-pointer"
+                  >
+                    Today
+                  </button>
+                </div>
+              )}
             </div>
+
+            {physicalPeriodMode === 'month' && (
+              <div className="flex flex-wrap items-center gap-1">
+                {MONTHS_SHORT.map((m, mIdx) => {
+                  const isActive = selectedPhysicalMonth === mIdx;
+                  const isSavedPill = savedMonthsSet.has(mIdx);
+                  return (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => setSelectedPhysicalMonth(mIdx)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#064e3b] text-white shadow-xs'
+                          : isSavedPill
+                          ? 'bg-emerald-50/80 dark:bg-emerald-950/35 text-emerald-800 dark:text-emerald-300 border border-emerald-300/70 dark:border-emerald-800/60 hover:bg-emerald-100/70'
+                          : 'bg-white dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 border border-outline-variant/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30'
+                      }`}
+                    >
+                      <span>{m}</span>
+                      {isSavedPill && (
+                        <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-300' : 'bg-emerald-500'}`} />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {physicalPeriodMode === 'day' && monthlyUnitMetrics.recordedSalesDays.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto custom-scrollbar pt-0.5">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400 shrink-0 mr-1">
+                  Sales Days ({year}):
+                </span>
+                {monthlyUnitMetrics.recordedSalesDays.slice(0, 20).map((dItem) => {
+                  const isActive = selectedDay === dItem.dateKey;
+                  const dObj = new Date(`${dItem.dateKey}T00:00:00`);
+                  const label = isNaN(dObj.getTime())
+                    ? dItem.dateKey
+                    : dObj.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                  return (
+                    <button
+                      key={dItem.dateKey}
+                      type="button"
+                      onClick={() => setSelectedDay(dItem.dateKey)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold shrink-0 transition-all cursor-pointer ${
+                        isActive
+                          ? 'bg-[#064e3b] text-white shadow-xs'
+                          : 'bg-white dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 border border-outline-variant/50'
+                      }`}
+                    >
+                      <span>{label}</span>
+                      <span className={`text-[10px] font-mono ${isActive ? 'text-emerald-200' : 'text-sky-600 dark:text-sky-400'}`}>
+                        ({dItem.qty})
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div className="overflow-x-auto custom-scrollbar">
             <table className="w-full text-xs text-left border-collapse">
@@ -1281,7 +1521,15 @@ export default function InventorySummaryTab({
                   <th className="p-3 text-center whitespace-nowrap border-r border-outline-variant/40">Size</th>
                   <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">Beg Count</th>
                   <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">+ Stock In</th>
-                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">- Sold ({MONTHS_SHORT[selectedPhysicalMonth]})</th>
+                  <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40">
+                    - Sold (
+                    {physicalPeriodMode === 'year'
+                      ? `${year}`
+                      : physicalPeriodMode === 'day'
+                      ? selectedDay
+                      : MONTHS_SHORT[selectedPhysicalMonth]}
+                    )
+                  </th>
                   <th className="p-3 text-right whitespace-nowrap border-r border-outline-variant/40 bg-emerald-50/60 dark:bg-emerald-950/25 text-emerald-800 dark:text-emerald-300">
                     End Count
                   </th>
@@ -1322,7 +1570,7 @@ export default function InventorySummaryTab({
                           {row.begCount.toLocaleString()}
                         </td>
                         <td className="p-2 text-right font-mono whitespace-nowrap border-r border-outline-variant/40">
-                          {isMonthSaved || isPreStartMonth ? (
+                          {physicalPeriodMode !== 'month' || isMonthSaved || isPreStartMonth ? (
                             <span className="px-2 text-neutral-700 dark:text-neutral-200 font-semibold">
                               {row.stockIn === 0 ? '0' : `+${row.stockIn.toLocaleString()}`}
                             </span>
@@ -1366,7 +1614,7 @@ export default function InventorySummaryTab({
                               : 'text-neutral-400'
                           }`}
                         >
-                          {isMonthSaved || isPreStartMonth ? (
+                          {physicalPeriodMode !== 'month' || isMonthSaved || isPreStartMonth ? (
                             <span className="px-2">{row.endingCount.toLocaleString()}</span>
                           ) : (
                             <input

@@ -22,6 +22,7 @@ import {
   ChevronDown
 } from 'lucide-react';
 import api from '@/lib/api';
+import { compareMerchandiseSizes } from '@/lib/utils';
 import MerchandiseCatalogImportModal from './MerchandiseCatalogImportModal';
 
 export interface MerchandiseCatalogItem {
@@ -189,7 +190,7 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isDeletingId, setIsDeletingId] = useState<string | null>(null);
   const [itemToDelete, setItemToDelete] = useState<MerchandiseCatalogItem | null>(null);
-  const [sortBy, setSortBy] = useState<'item_name' | 'selling_price' | 'cost_price' | 'profit'>('item_name');
+  const [sortBy, setSortBy] = useState<'item_name' | 'size' | 'selling_price' | 'cost_price' | 'profit'>('item_name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
 
   // Form state for add/edit modal
@@ -350,6 +351,11 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
       let cmp = 0;
       if (sortBy === 'item_name') {
         cmp = (a.item_name || '').localeCompare(b.item_name || '');
+        if (cmp === 0) cmp = (a.description || '').localeCompare(b.description || '');
+        if (cmp === 0) cmp = compareMerchandiseSizes(a.size, b.size);
+      } else if (sortBy === 'size') {
+        cmp = compareMerchandiseSizes(a.size, b.size);
+        if (cmp === 0) cmp = (a.item_name || '').localeCompare(b.item_name || '');
       } else if (sortBy === 'selling_price') {
         cmp = (Number(a.selling_price) || 0) - (Number(b.selling_price) || 0);
       } else if (sortBy === 'cost_price') {
@@ -622,7 +628,18 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                   <th className="py-3 px-3">{isServicesView ? 'Description / Location' : 'Description / Dept'}</th>
                   {!isServicesView && (
                     <>
-                      <th className="py-3 px-3 text-center">Size</th>
+                      <th
+                        className="py-3 px-3 text-center cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
+                        onClick={() => {
+                          if (sortBy === 'size') setSortOrder(sortOrder === 'asc' ? 'desc' : 'asc');
+                          else { setSortBy('size'); setSortOrder('asc'); }
+                        }}
+                      >
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span>Size</span>
+                          <ArrowUpDown className="w-3 h-3 text-emerald-300" />
+                        </div>
+                      </th>
                       <th
                         className="py-3 px-3 text-right cursor-pointer hover:bg-emerald-900/60 transition-colors select-none"
                         onClick={() => {
