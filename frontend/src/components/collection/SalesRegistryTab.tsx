@@ -36,9 +36,34 @@ export interface MerchandiseCatalogItem {
   selling_price_2025?: number;
   category: string;
   effective_date: string;
+  updated_by?: string | null;
+  updated_by_role?: string | null;
   created_at?: string;
   updated_at?: string;
 }
+
+const toDateInputValue = (val?: string | null): string => {
+  const s = String(val || '').trim();
+  if (!s) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const cleaned = s.replace(/^as of\s+/i, '').trim();
+  const parsed = new Date(cleaned);
+  if (isNaN(parsed.getTime())) return '';
+  const y = parsed.getFullYear();
+  const m = String(parsed.getMonth() + 1).padStart(2, '0');
+  const d = String(parsed.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const formatEffectiveDisplay = (val?: string | null): string => {
+  const s = String(val || '').trim();
+  if (!s) return '—';
+  const iso = toDateInputValue(s);
+  if (!iso) return s;
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+};
 
 interface SelectOption {
   value: string;
@@ -241,7 +266,7 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
       cost_price_2025: '',
       selling_price_2025: '',
       category: 'Uniform',
-      effective_date: 'As of October 15, 2026'
+      effective_date: '2026-10-15'
     });
     setEditingItem(null);
     setIsCreateModalOpen(true);
@@ -257,7 +282,7 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
       cost_price_2025: '0',
       selling_price_2025: '0',
       category: 'Services',
-      effective_date: 'As of October 15, 2026'
+      effective_date: '2026-10-15'
     });
     setEditingItem(null);
     setIsCreateModalOpen(true);
@@ -274,7 +299,7 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
       cost_price_2025: item.cost_price_2025 ? String(item.cost_price_2025) : '',
       selling_price_2025: item.selling_price_2025 ? String(item.selling_price_2025) : '',
       category: item.category || 'Uniform',
-      effective_date: item.effective_date || 'As of October 15, 2026'
+      effective_date: toDateInputValue(item.effective_date) || '2026-10-15'
     });
     setIsCreateModalOpen(true);
   };
@@ -681,6 +706,8 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                     </>
                   )}
                   <th className="py-3 px-3 text-center">Category</th>
+                  <th className="py-3 px-3 text-center whitespace-nowrap">Effective Version</th>
+                  <th className="py-3 px-3 text-left whitespace-nowrap">Saved By</th>
                   {isAdmin && <th className="py-3 px-3 text-center w-20">Actions</th>}
                 </tr>
               </thead>
@@ -732,6 +759,31 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
                         <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${getCategoryBadgeColor(item.category)}`}>
                           {item.category}
                         </span>
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono text-[11px] text-neutral-600 dark:text-neutral-300 whitespace-nowrap">
+                        {formatEffectiveDisplay(item.effective_date)}
+                      </td>
+                      <td className="py-3 px-3 text-left whitespace-nowrap">
+                        {item.updated_by ? (
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-xs font-semibold text-neutral-800 dark:text-neutral-100">
+                              {item.updated_by}
+                            </span>
+                            {item.updated_by_role && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md text-[9px] font-bold uppercase tracking-wide ${
+                                  String(item.updated_by_role).toLowerCase() === 'admin'
+                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-sky-500/15 text-sky-700 dark:text-sky-300'
+                                }`}
+                              >
+                                {item.updated_by_role}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-neutral-400 text-xs">—</span>
+                        )}
                       </td>
                       {isAdmin && (
                         <td className="py-3 px-3 text-center">
@@ -914,14 +966,13 @@ export default function SalesRegistryTab({ isAdmin = false, onCatalogLoaded, hid
 
                     <div>
                       <label className="block font-bold text-neutral-700 dark:text-neutral-300 mb-1">
-                        Effective Version
+                        Effective Version (Date)
                       </label>
                       <input
-                        type="text"
-                        value={formState.effective_date}
+                        type="date"
+                        value={toDateInputValue(formState.effective_date)}
                         onChange={e => setFormState({ ...formState, effective_date: e.target.value })}
-                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white"
-                        placeholder="e.g. As of October 15, 2026"
+                        className="w-full px-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white font-mono text-xs"
                       />
                     </div>
                   </>

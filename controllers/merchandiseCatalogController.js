@@ -84,6 +84,12 @@ async function ensureStockQuantityColumn() {
   await pool.query(
     'ALTER TABLE merchandise_catalog ADD COLUMN IF NOT EXISTS stock_quantity INTEGER NOT NULL DEFAULT 0;'
   );
+  await pool.query(
+    'ALTER TABLE merchandise_catalog ADD COLUMN IF NOT EXISTS updated_by TEXT;'
+  );
+  await pool.query(
+    'ALTER TABLE merchandise_catalog ADD COLUMN IF NOT EXISTS updated_by_role TEXT;'
+  );
   await pool.query(`
     CREATE TABLE IF NOT EXISTS merchandise_monthly_counts (
       id SERIAL PRIMARY KEY,
@@ -240,6 +246,7 @@ export async function getMerchandiseCatalog(req, res) {
  */
 export async function createMerchandiseCatalogItem(req, res) {
   try {
+    await ensureStockQuantityColumn();
     const {
       item_name,
       description,
@@ -259,11 +266,17 @@ export async function createMerchandiseCatalogItem(req, res) {
       });
     }
 
+    const profileName = req.user?.profile
+      ? `${req.user.profile.first_name || ''} ${req.user.profile.last_name || ''}`.trim()
+      : '';
+    const actorName = profileName || req.user?.username || 'Staff';
+    const actorRole = req.user?.role || 'staff';
+
     const result = await pool.query(
       `INSERT INTO merchandise_catalog (
         item_name, description, size, cost_price, selling_price,
-        cost_price_2025, selling_price_2025, category, effective_date, updated_at
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, CURRENT_TIMESTAMP)
+        cost_price_2025, selling_price_2025, category, effective_date, updated_by, updated_by_role, updated_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP)
       RETURNING *`,
       [
         item_name.trim(),
@@ -274,7 +287,9 @@ export async function createMerchandiseCatalogItem(req, res) {
         parseFloat(cost_price_2025) || 0,
         parseFloat(selling_price_2025) || 0,
         category || 'Merchandise',
-        effective_date || 'As of October 15, 2026'
+        effective_date || '2026-10-15',
+        actorName,
+        actorRole
       ]
     );
 
@@ -299,6 +314,7 @@ export async function createMerchandiseCatalogItem(req, res) {
  */
 export async function updateMerchandiseCatalogItem(req, res) {
   try {
+    await ensureStockQuantityColumn();
     const { id } = req.params;
     const {
       item_name,
@@ -337,6 +353,12 @@ export async function updateMerchandiseCatalogItem(req, res) {
     const nextCategory = category !== undefined ? (category || null) : existing.category;
     const nextEffectiveDate = effective_date !== undefined ? (effective_date || null) : existing.effective_date;
 
+    const profileName = req.user?.profile
+      ? `${req.user.profile.first_name || ''} ${req.user.profile.last_name || ''}`.trim()
+      : '';
+    const actorName = profileName || req.user?.username || 'Staff';
+    const actorRole = req.user?.role || 'staff';
+
     const result = await pool.query(
       `UPDATE merchandise_catalog SET
         item_name = $1,
@@ -348,8 +370,10 @@ export async function updateMerchandiseCatalogItem(req, res) {
         selling_price_2025 = $7,
         category = $8,
         effective_date = $9,
+        updated_by = $10,
+        updated_by_role = $11,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = $10
+      WHERE id = $12
       RETURNING *`,
       [
         nextItemName,
@@ -361,6 +385,8 @@ export async function updateMerchandiseCatalogItem(req, res) {
         nextSellingPrice2025,
         nextCategory,
         nextEffectiveDate,
+        actorName,
+        actorRole,
         id
       ]
     );
