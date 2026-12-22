@@ -96,7 +96,7 @@ router.get('/t-accounts', getTAccountsReport);
 router.get('/trial-balance', getTrialBalanceReport);
 router.post('/trial-balance/import', importTrialBalanceOpeningBalances);
 router.delete('/trial-balance/import', clearImportedOpeningBalances);
-router.patch('/trial-balance/account-type', updateAccountTypeOverride);
+router.patch('/trial-balance/account-type', restrictTo('admin'), updateAccountTypeOverride);
 router.post('/journal-entries', createManualJournalEntry);
 router.delete('/journal-entries/:id', deleteManualJournalEntry);
 

@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import api from '@/lib/api';
+import { useAuth } from '@/context/AuthContext';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
 import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink, ChevronDown, Check } from 'lucide-react';
 
@@ -269,6 +270,8 @@ export default function TrialBalanceTab({
   const [importFileName, setImportFileName] = useState('');
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
   const [importBanner, setImportBanner] = useState<string | null>(null);
   const [updatingTypeAccount, setUpdatingTypeAccount] = useState<string | null>(null);
   const [pendingTypeChange, setPendingTypeChange] = useState<{
@@ -587,18 +590,24 @@ export default function TrialBalanceTab({
                     className="hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer group"
                     title="Click to open T-Account"
                   >
-                    <td className="p-2.5" onClick={(e) => e.stopPropagation()}>
-                      <AnimatedTypeBadgeDropdown
-                        value={r.account_type}
-                        isUpdating={updatingTypeAccount === r.account_name}
-                        onChange={(nextType) =>
-                          setPendingTypeChange({
-                            accountName: r.account_name,
-                            currentType: r.account_type,
-                            nextType,
-                          })
-                        }
-                      />
+                    <td className="p-2.5" onClick={isAdmin ? (e) => e.stopPropagation() : undefined}>
+                      {isAdmin ? (
+                        <AnimatedTypeBadgeDropdown
+                          value={r.account_type}
+                          isUpdating={updatingTypeAccount === r.account_name}
+                          onChange={(nextType) =>
+                            setPendingTypeChange({
+                              accountName: r.account_name,
+                              currentType: r.account_type,
+                              nextType,
+                            })
+                          }
+                        />
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 dark:bg-surface-container text-neutral-700 dark:text-neutral-300">
+                          {r.account_type}
+                        </span>
+                      )}
                     </td>
                     <td className="p-2.5 font-semibold text-on-surface dark:text-white">
                       <div className="flex items-center justify-between gap-2">
