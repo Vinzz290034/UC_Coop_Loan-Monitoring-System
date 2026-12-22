@@ -3641,7 +3641,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
       due_cetf_apex: 'Due to CETF - Apex Organization',
       clpp_premium: 'CLPP Premium Payable',
       insurance_payable: 'Insurance Payable',
-      locker_deposit_payable: 'Customer Deposit Payable',
+      locker_deposit_payable: 'Deposit From Customers',
       other_payables: 'Other Payables',
       dividend_payable: 'Dividend and Patronage refund Payable',
       other_noncurrent_liabs: 'Other Non-Current Liabilities',
@@ -4332,7 +4332,7 @@ export const getFinancialStatementReport = async (req, res, next) => {
                 line('Due to CETF - Apex Organization', 'Statutory 50% allocation of CETF due to apex federation.', stores.due_cetf_apex, false),
                 line('CLPP Premium Payable', 'Credit life protection program premiums awaiting remittance.', stores.clpp_premium),
                 line('Insurance Payable', 'Member life and property insurance premiums collected awaiting remittance.', stores.insurance_payable),
-                line('Customer Deposit Payable', 'Refundable customer and locker security deposits collected and held in trust.', stores.locker_deposit_payable, false)
+                line('Deposit From Customers', 'Refundable customer and locker security deposits collected and held in trust.', stores.locker_deposit_payable, false)
               ]
             },
             {

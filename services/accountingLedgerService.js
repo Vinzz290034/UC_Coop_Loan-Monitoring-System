@@ -617,6 +617,17 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         if (rev > 0) {
           const itemLabel = String(it.item || it.item_name || '').trim();
           const lowerItem = itemLabel.toLowerCase();
+          if (/locker[\s\-\(\)]*deposit|customer\s*deposit(\s*payable)?|deposit\s*from\s*customers?/i.test(lowerItem)) {
+            lines.push({
+              account_name: 'Deposit From Customers',
+              account_type: 'Liabilities',
+              normal: 'credit',
+              debit: 0,
+              credit: rev,
+            });
+            credited += rev;
+            continue;
+          }
           const matchedCoa = coaTitleByLower.has(lowerItem)
             ? coaTitleByLower.get(lowerItem)
             : coaCanonicalMap.get(canonicalKey(itemLabel));
@@ -631,12 +642,21 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
 
     const rem = round2(totalAmt - credited);
     if (rem > 0.01) {
-      const fallbackAcc = col.service_type
+      const colDescText = `${col.service_type || ''} ${col.item_name || ''} ${col.particulars || ''} ${col.other_category || ''}`;
+      const isCustomerDeposit = /locker[\s\-\(\)]*deposit|customer\s*deposit(\s*payable)?|deposit\s*from\s*customers?/i.test(colDescText);
+      const fallbackAcc = isCustomerDeposit
+        ? 'Deposit From Customers'
+        : col.service_type
         ? 'Service Income'
         : col.item_name
         ? 'Merchandise Sales'
         : col.other_category || 'Miscellaneous Income';
-      lines.push({ account_name: fallbackAcc, debit: 0, credit: rem });
+      lines.push({
+        account_name: fallbackAcc,
+        ...(isCustomerDeposit ? { account_type: 'Liabilities', normal: 'credit' } : {}),
+        debit: 0,
+        credit: rem,
+      });
     }
 
     pushBalancedEntry({
