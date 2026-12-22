@@ -6866,3 +6866,54 @@ export const clearImportedOpeningBalances = async (req, res, next) => {
     next(error);
   }
 };
+
+// @desc    Update or set an account's Type (Asset, Liabilities, Equity, Revenue, Expense) in chart_of_accounts
+// @route   PATCH /api/reports/trial-balance/account-type
+// @access  Protected (Admin, Staff)
+export const updateAccountTypeOverride = async (req, res, next) => {
+  try {
+    await ensureChartOfAccountsTable();
+    const accountName = String(req.body?.account_name || '').trim();
+    const rawType = String(req.body?.account_type || '').trim();
+    const validTypes = ['Asset', 'Liabilities', 'Equity', 'Revenue', 'Expense'];
+    const matchedType = validTypes.find((t) => t.toLowerCase() === rawType.toLowerCase());
+
+    if (!accountName) {
+      return res.status(400).json({ success: false, error: { message: 'account_name is required.' } });
+    }
+    if (!matchedType) {
+      return res.status(400).json({
+        success: false,
+        error: { message: `account_type must be one of: ${validTypes.join(', ')}` }
+      });
+    }
+
+    const existingRes = await pool.query(
+      'SELECT id FROM chart_of_accounts WHERE LOWER(TRIM(account_title)) = LOWER(TRIM($1)) LIMIT 1',
+      [accountName]
+    );
+
+    if (existingRes.rowCount > 0) {
+      await pool.query(
+        'UPDATE chart_of_accounts SET account_type = $1 WHERE id = $2',
+        [matchedType, existingRes.rows[0].id]
+      );
+    } else {
+      const maxRes = await pool.query('SELECT COALESCE(MAX(sort_order), 0)::int AS max_order FROM chart_of_accounts');
+      const nextOrder = (maxRes.rows[0]?.max_order || 0) + 1;
+      await pool.query(
+        `INSERT INTO chart_of_accounts (account_type, account_title, description, sort_order)
+         VALUES ($1, $2, '', $3)`,
+        [matchedType, accountName, nextOrder]
+      );
+    }
+
+    return res.status(200).json({
+      success: true,
+      data: { account_name: accountName, account_type: matchedType },
+      message: `Updated "${accountName}" type to ${matchedType}.`
+    });
+  } catch (error) {
+    next(error);
+  }
+};

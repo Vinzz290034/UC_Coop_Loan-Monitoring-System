@@ -6,7 +6,142 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import * as XLSX from 'xlsx';
 import api from '@/lib/api';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
-import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink } from 'lucide-react';
+import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink, ChevronDown, Check } from 'lucide-react';
+
+const ACCOUNT_TYPES = ['Asset', 'Liabilities', 'Equity', 'Revenue', 'Expense'] as const;
+
+function AnimatedTypeBadgeDropdown({
+  value,
+  isUpdating,
+  onChange,
+}: {
+  value: string;
+  isUpdating: boolean;
+  onChange: (nextType: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [menuVisible, setMenuVisible] = useState(false);
+  const [coords, setCoords] = useState<{ top: number; left: number }>({ top: 0, left: 0 });
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updatePos = () => {
+    if (!btnRef.current) return;
+    const rect = btnRef.current.getBoundingClientRect();
+    setCoords({ top: rect.bottom + 4, left: rect.left });
+  };
+
+  useEffect(() => {
+    if (!open) {
+      setMenuVisible(false);
+      return;
+    }
+    updatePos();
+    const raf = requestAnimationFrame(() => setMenuVisible(true));
+    const handleScroll = (e: Event) => {
+      if (menuRef.current && menuRef.current.contains(e.target as Node)) return;
+      setMenuVisible(false);
+      setOpen(false);
+    };
+    const handleResize = () => updatePos();
+    const handleClickOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (
+        btnRef.current &&
+        !btnRef.current.contains(target) &&
+        menuRef.current &&
+        !menuRef.current.contains(target)
+      ) {
+        setMenuVisible(false);
+        setTimeout(() => setOpen(false), 140);
+      }
+    };
+    window.addEventListener('scroll', handleScroll, true);
+    window.addEventListener('resize', handleResize);
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('scroll', handleScroll, true);
+      window.removeEventListener('resize', handleResize);
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [open]);
+
+  return (
+    <div
+      className="relative inline-block"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        ref={btnRef}
+        type="button"
+        disabled={isUpdating}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (open) {
+            setMenuVisible(false);
+            setTimeout(() => setOpen(false), 140);
+          } else {
+            updatePos();
+            setOpen(true);
+          }
+        }}
+        title="Click to change account Type"
+        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 dark:bg-surface-container text-neutral-700 dark:text-neutral-300 border border-transparent hover:border-emerald-500/50 hover:text-emerald-700 dark:hover:text-emerald-300 transition-all cursor-pointer disabled:opacity-50"
+      >
+        {isUpdating ? (
+          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+        ) : (
+          <span>{value}</span>
+        )}
+        <ChevronDown
+          className={`w-2.5 h-2.5 opacity-60 transition-transform duration-150 ${
+            open && menuVisible ? 'rotate-180' : 'rotate-0'
+          }`}
+        />
+      </button>
+
+      {open &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onClick={(e) => e.stopPropagation()}
+            style={{ position: 'fixed', top: coords.top, left: coords.left }}
+            className={`z-[10000] min-w-[132px] origin-top rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 shadow-xl py-1 transition-all duration-150 ease-out ${
+              menuVisible
+                ? 'opacity-100 scale-100 translate-y-0'
+                : 'opacity-0 scale-95 -translate-y-1 pointer-events-none'
+            }`}
+          >
+            {ACCOUNT_TYPES.map((t) => {
+              const isSelected = t.toLowerCase() === String(value || '').toLowerCase();
+              return (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => {
+                    setMenuVisible(false);
+                    setTimeout(() => setOpen(false), 140);
+                    if (!isSelected) onChange(t);
+                  }}
+                  className={`w-full text-left px-3 py-1.5 text-[11px] font-semibold flex items-center justify-between transition-colors cursor-pointer ${
+                    isSelected
+                      ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                      : 'text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800'
+                  }`}
+                >
+                  <span>{t}</span>
+                  {isSelected && <Check className="w-3 h-3" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body
+        )}
+    </div>
+  );
+}
 
 interface TrialBalanceRow {
   account_name: string;
@@ -135,6 +270,29 @@ export default function TrialBalanceTab({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const [importBanner, setImportBanner] = useState<string | null>(null);
+  const [updatingTypeAccount, setUpdatingTypeAccount] = useState<string | null>(null);
+  const [pendingTypeChange, setPendingTypeChange] = useState<{
+    accountName: string;
+    currentType: string;
+    nextType: string;
+  } | null>(null);
+
+  const handleChangeAccountType = async (accountName: string, nextType: string) => {
+    try {
+      setUpdatingTypeAccount(accountName);
+      setError(null);
+      await api.patch('/reports/trial-balance/account-type', {
+        account_name: accountName,
+        account_type: nextType,
+      });
+      setPendingTypeChange(null);
+      await loadTrialBalance();
+    } catch (err: any) {
+      setError(err?.response?.data?.error?.message || `Failed to update type for ${accountName}.`);
+    } finally {
+      setUpdatingTypeAccount(null);
+    }
+  };
 
   const loadTrialBalance = useCallback(async () => {
     try {
@@ -429,10 +587,18 @@ export default function TrialBalanceTab({
                     className="hover:bg-emerald-50/50 dark:hover:bg-emerald-950/20 transition-colors cursor-pointer group"
                     title="Click to open T-Account"
                   >
-                    <td className="p-2.5">
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-neutral-100 dark:bg-surface-container text-neutral-700 dark:text-neutral-300">
-                        {r.account_type}
-                      </span>
+                    <td className="p-2.5" onClick={(e) => e.stopPropagation()}>
+                      <AnimatedTypeBadgeDropdown
+                        value={r.account_type}
+                        isUpdating={updatingTypeAccount === r.account_name}
+                        onChange={(nextType) =>
+                          setPendingTypeChange({
+                            accountName: r.account_name,
+                            currentType: r.account_type,
+                            nextType,
+                          })
+                        }
+                      />
                     </td>
                     <td className="p-2.5 font-semibold text-on-surface dark:text-white">
                       <div className="flex items-center justify-between gap-2">
@@ -1127,6 +1293,86 @@ export default function TrialBalanceTab({
         </div>,
         document.body
       )}
+
+      {/* Confirmation Modal for Account Type Change */}
+      {pendingTypeChange &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => {
+              if (!updatingTypeAccount) setPendingTypeChange(null);
+            }}
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-2xl w-full max-w-md shadow-2xl overflow-hidden animate-modal-pop"
+            >
+              <div className="px-5 py-4 border-b border-outline-variant/40 flex items-center justify-between bg-surface-container-low dark:bg-surface-container-high/40">
+                <div className="flex items-center gap-2.5">
+                  <div className="w-8 h-8 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                    <AlertTriangle className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-headline text-sm font-bold text-on-surface dark:text-white">
+                    Confirm Account Type Change
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={Boolean(updatingTypeAccount)}
+                  onClick={() => setPendingTypeChange(null)}
+                  className="p-1 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer disabled:opacity-50"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-3 text-xs">
+                <p className="text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                  Are you sure you want to change the account type for{' '}
+                  <strong className="text-on-surface dark:text-white">{pendingTypeChange.accountName}</strong>?
+                </p>
+
+                <div className="flex items-center justify-center gap-2.5 py-2.5 px-3 rounded-xl bg-neutral-50 dark:bg-neutral-800/60 border border-outline-variant/40">
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-neutral-200/70 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">
+                    {pendingTypeChange.currentType}
+                  </span>
+                  <span className="text-neutral-400 font-bold">→</span>
+                  <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                    {pendingTypeChange.nextType}
+                  </span>
+                </div>
+
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  This will update its classification and normal balance (<code className="font-mono">Dr</code> / <code className="font-mono">Cr</code>) in General Ledger, Trial Balance, T-Accounts, and Book of Accounts.
+                </p>
+              </div>
+
+              <div className="px-5 py-3.5 border-t border-outline-variant/40 bg-neutral-50/70 dark:bg-surface-container flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={Boolean(updatingTypeAccount)}
+                  onClick={() => setPendingTypeChange(null)}
+                  className="px-4 py-2 rounded-xl border border-outline-variant/60 text-xs font-bold text-neutral-600 dark:text-neutral-300 hover:bg-neutral/10 transition-colors cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={Boolean(updatingTypeAccount)}
+                  onClick={() =>
+                    handleChangeAccountType(pendingTypeChange.accountName, pendingTypeChange.nextType)
+                  }
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs transition-all cursor-pointer disabled:opacity-50"
+                >
+                  {updatingTypeAccount && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>Confirm Change</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
