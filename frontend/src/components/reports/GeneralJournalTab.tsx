@@ -650,34 +650,6 @@ export default function GeneralJournalTab({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto justify-end">
-          <AnimatedSelect
-            value={String(year)}
-            onChange={(val) => setYear(Number(val))}
-            className="min-w-[115px] py-2"
-            options={[2021, 2022, 2023, 2024, 2025, 2026, 2027].map((y) => ({ value: String(y), label: `Year ${y}` }))}
-          />
-
-          <AnimatedSelect
-            value={month}
-            onChange={(val) => setMonth(val)}
-            className="min-w-[145px] py-2"
-            options={MONTHS}
-          />
-
-          <AnimatedSelect
-            value={sourceFilter}
-            onChange={(val) => setSourceFilter(val)}
-            className="min-w-[175px] py-2"
-            options={[
-              { value: 'all', label: 'All Sources' },
-              { value: 'check_voucher', label: 'Check Vouchers' },
-              { value: 'collection', label: 'Collections' },
-              { value: 'revolving_fund', label: 'RF Liquidations' },
-              { value: 'share_capital', label: 'Manual Share Capital' },
-              { value: 'manual_jev', label: 'Manual Adjusting JEVs' },
-            ]}
-          />
-
           <button
             type="button"
             onClick={loadJournal}
