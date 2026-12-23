@@ -156,11 +156,14 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
   const [isYearDropdownOpen, setIsYearDropdownOpen] = useState(false);
   const yearDropdownRef = useRef<HTMLDivElement>(null);
 
-  // The system's active operating fiscal year is 2026, and operations run through November (month index 10).
+  // Full Year (YTD) runs through December for past years, or through the current month for the active year.
   const ytdEndMonthIdx = useMemo(() => {
-    if (year === 2026) return 10; // November
-    if (year < 2026) return 11; // December for completed past years
-    return 10;
+    const now = new Date();
+    const curYear = now.getFullYear();
+    const curMonth = now.getMonth();
+    if (year < curYear) return 11;
+    if (year === curYear) return curMonth;
+    return 0;
   }, [year]);
 
   // Disable upcoming months (e.g. December) until that month actually arrives on the 1st
@@ -353,7 +356,6 @@ export default function FinancialStatementTab({ initialYear, initialMonth }: Pro
 
   const monthHasActivity = useCallback((mIdx: number) => {
     if (!data) return false;
-    if (year === 2026 && mIdx > 10) return false;
     const inSections = (sections: FsSection[]) =>
       sections.some(s =>
         s.groups.some(g =>
