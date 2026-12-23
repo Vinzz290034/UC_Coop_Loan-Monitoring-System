@@ -525,38 +525,55 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     const lines = [{ account_name: cashAcc, account_type: 'Asset', normal: 'debit', debit: totalAmt, credit: 0 }];
     let credited = 0;
 
-    if (Array.isArray(col.loans) && col.loans.length > 0) {
-      for (const l of col.loans) {
-        const p = round2(l.principal_amount);
-        const i = round2(l.interest_amount);
-        const f = round2(l.fines_amount);
-        if (p > 0) { lines.push({ account_name: l.loan_account || 'Loans Receivable - Salary', debit: 0, credit: p }); credited += p; }
-        if (i > 0) { lines.push({ account_name: l.interest_account || 'Interest Received', debit: 0, credit: i }); credited += i; }
-        if (f > 0) { lines.push({ account_name: l.fines_account || 'Fines & Penalties', debit: 0, credit: f }); credited += f; }
-      }
-    } else {
-      const p = round2(col.principal_amount);
-      const i = round2(col.interest_amount);
-      const f = round2(col.fines_amount);
-      if (p > 0) { lines.push({ account_name: col.loan_account || 'Loans Receivable - Salary', debit: 0, credit: p }); credited += p; }
-      if (i > 0) { lines.push({ account_name: col.interest_account || 'Interest Received', debit: 0, credit: i }); credited += i; }
-      if (f > 0) { lines.push({ account_name: col.fines_account || 'Fines & Penalties', debit: 0, credit: f }); credited += f; }
+    let parsedItems = [];
+    if (Array.isArray(col.items)) {
+      parsedItems = col.items;
+    } else if (typeof col.items === 'string' && col.items.trim()) {
+      try {
+        const parsed = JSON.parse(col.items);
+        if (Array.isArray(parsed)) parsedItems = parsed;
+      } catch {}
     }
 
-    const cs = round2(col.common_share_amount);
-    if (cs > 0) {
-      lines.push({ account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: cs });
-      credited += cs;
-    }
-    const mf = round2(col.membership_fee);
-    if (mf > 0) {
-      lines.push({ account_name: 'Membership Fees', account_type: 'Revenue', normal: 'credit', debit: 0, credit: mf });
-      credited += mf;
-    }
-    const pa = round2(col.particulars_amount);
-    if (pa > 0 && col.other_category) {
-      lines.push({ account_name: col.other_category, debit: 0, credit: pa });
-      credited += pa;
+    const colTab = String(col.tab || '').trim().toLowerCase();
+    const isSalesOrServicesOnly =
+      (colTab === 'sales' || colTab === 'services' || colTab === 'merchandise') ||
+      (parsedItems.length > 0 && colTab !== 'credit');
+
+    if (!isSalesOrServicesOnly) {
+      if (Array.isArray(col.loans) && col.loans.length > 0) {
+        for (const l of col.loans) {
+          const p = round2(l.principal_amount);
+          const i = round2(l.interest_amount);
+          const f = round2(l.fines_amount);
+          if (p > 0) { lines.push({ account_name: l.loan_account || 'Loans Receivable - Salary', debit: 0, credit: p }); credited += p; }
+          if (i > 0) { lines.push({ account_name: l.interest_account || 'Interest Received', debit: 0, credit: i }); credited += i; }
+          if (f > 0) { lines.push({ account_name: l.fines_account || 'Fines & Penalties', debit: 0, credit: f }); credited += f; }
+        }
+      } else {
+        const p = round2(col.principal_amount);
+        const i = round2(col.interest_amount);
+        const f = round2(col.fines_amount);
+        if (p > 0) { lines.push({ account_name: col.loan_account || 'Loans Receivable - Salary', debit: 0, credit: p }); credited += p; }
+        if (i > 0) { lines.push({ account_name: col.interest_account || 'Interest Received', debit: 0, credit: i }); credited += i; }
+        if (f > 0) { lines.push({ account_name: col.fines_account || 'Fines & Penalties', debit: 0, credit: f }); credited += f; }
+      }
+
+      const cs = round2(col.common_share_amount);
+      if (cs > 0) {
+        lines.push({ account_name: 'Common Shares - Subscribed & Paid-Up', account_type: 'Equity', normal: 'credit', debit: 0, credit: cs });
+        credited += cs;
+      }
+      const mf = round2(col.membership_fee);
+      if (mf > 0) {
+        lines.push({ account_name: 'Membership Fees', account_type: 'Revenue', normal: 'credit', debit: 0, credit: mf });
+        credited += mf;
+      }
+      const pa = round2(col.particulars_amount);
+      if (pa > 0 && col.other_category) {
+        lines.push({ account_name: col.other_category, debit: 0, credit: pa });
+        credited += pa;
+      }
     }
     const billingSheetObj = billingSheetsByColId.get(String(col.id));
     const billingSheetRows = billingSheetObj?.rows;
@@ -662,8 +679,8 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         }
       }
     }
-    if (Array.isArray(col.items) && col.items.length > 0) {
-      for (const it of col.items) {
+    if (parsedItems.length > 0) {
+      for (const it of parsedItems) {
         const rev = round2(parseFloat(String(it.revenue)) || ((parseFloat(String(it.quantity)) || 1) * (parseFloat(String(it.selling_price || 0)) || 0)));
         if (rev > 0) {
           const itemLabel = String(it.item || it.item_name || '').trim();
