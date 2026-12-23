@@ -107,6 +107,87 @@ export async function ensureImportedOpeningBalancesTable() {
   `);
 }
 
+export async function ensureOpeningBalanceOverridesTable() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS account_opening_overrides (
+      id SERIAL PRIMARY KEY,
+      target_year INTEGER NOT NULL,
+      account_name VARCHAR(255) NOT NULL,
+      account_key VARCHAR(255) NOT NULL,
+      account_type VARCHAR(64) DEFAULT 'Asset',
+      normal_balance VARCHAR(16) NOT NULL DEFAULT 'debit',
+      opening_balance NUMERIC(15, 2) NOT NULL DEFAULT 0,
+      updated_by VARCHAR(150) DEFAULT 'Admin',
+      updated_at TIMESTAMPTZ DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (target_year, account_key)
+    );
+  `);
+}
+
+export function canonicalGlAccountKey(raw) {
+  let s = String(raw || '').trim().toLowerCase();
+  s = s.replace(/\s*&\s*/g, ' and ');
+  s = s.replace(/^cib\s*[-–—]?\s*bdo\b/, 'cash in bank bdo');
+  s = s.replace(/^cib\s*[-–—]?\s*mbtc\b/, 'cash in bank mbtc');
+  s = s.replace(/^cib\s*[-–—]?\s*metro\s*bank\b/, 'cash in bank mbtc');
+  s = s.replace(/\ba\s*\/\s*r\b/g, 'account receivable');
+  s = s.replace(/\ba\s*\/\s*p\b/g, 'account payable');
+  s = s.replace(/\baccum\.?\s*depr\.?\b/g, 'accumulated depreciation');
+  s = s.replace(/\bcash\s+in\s+(?:coop(?:erative)?\s+)?federation\b/g, 'cash in coop federation');
+  s = s.replace(/\bpag\s*[-–—]?\s*ibig\b/g, 'pagibig');
+  s = s.replace(/\baccounts\b/g, 'account');
+  s = s.replace(/\bloans\b/g, 'loan');
+  s = s.replace(/\bfurnitures\b/g, 'furniture');
+  s = s.replace(/\bfixtures\b/g, 'fixture');
+  s = s.replace(/\bfixture\s+and\s+furniture\b/g, 'furniture and fixture');
+  s = s.replace(/\bdeposit\s+on\s+returnable\s+containers?\b/g, 'returnable container deposit');
+  s = s.replace(/\bequipments\b/g, 'equipment');
+  s = s.replace(/\bemployees\b/g, 'employee');
+  s = s.replace(/\bsupplies\b/g, 'supply');
+  s = s.replace(/\brepairs\b/g, 'repair');
+  s = s.replace(/\bmeetings\b/g, 'meeting');
+  s = s.replace(/\bseminars\b/g, 'seminar');
+  s = s.replace(/\btrainings\b/g, 'training');
+  s = s.replace(/\bsalaries\b/g, 'salary');
+  s = s.replace(/\bexpenses\b/g, 'expense');
+  s = s.replace(/\bfees\b/g, 'fee');
+  s = s.replace(/\bcommon\s+shares?\s*[-–—]?\s*subscribed\s*(?:&|and)\s*paid\s*[-–—]?\s*up\b/g, 'common share');
+  s = s.replace(/\bshares\b/g, 'share');
+  return s.replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+export async function upsertAccountOpeningOverride({
+  targetYear,
+  accountName,
+  accountType,
+  normalBalance,
+  openingBalance,
+  updatedBy = 'Admin',
+}) {
+  await ensureOpeningBalanceOverridesTable();
+  const trimmedName = String(accountName || '').trim();
+  const accountKey = canonicalGlAccountKey(trimmedName) || trimmedName.toLowerCase();
+  const normal = String(normalBalance || '').toLowerCase() === 'credit' ? 'credit' : 'debit';
+  const val = Math.round((Number(openingBalance) || 0) * 100) / 100;
+
+  const result = await pool.query(
+    `INSERT INTO account_opening_overrides (
+      target_year, account_name, account_key, account_type, normal_balance, opening_balance, updated_by, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, CURRENT_TIMESTAMP)
+    ON CONFLICT (target_year, account_key)
+    DO UPDATE SET
+      account_name = EXCLUDED.account_name,
+      account_type = COALESCE(EXCLUDED.account_type, account_opening_overrides.account_type),
+      normal_balance = EXCLUDED.normal_balance,
+      opening_balance = EXCLUDED.opening_balance,
+      updated_by = EXCLUDED.updated_by,
+      updated_at = CURRENT_TIMESTAMP
+    RETURNING *`,
+    [targetYear, trimmedName, accountKey, accountType || null, normal, val, updatedBy]
+  );
+  return result.rows[0];
+}
+
 const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
 
 /**
@@ -239,37 +320,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
   const coaTypeMap = new Map();
   const coaTitleByLower = new Map();
   const coaCanonicalMap = new Map();
-  const canonicalKey = (raw) => {
-    let s = String(raw || '').trim().toLowerCase();
-    s = s.replace(/\s*&\s*/g, ' and ');
-    s = s.replace(/^cib\s*[-–—]?\s*bdo\b/, 'cash in bank bdo');
-    s = s.replace(/^cib\s*[-–—]?\s*mbtc\b/, 'cash in bank mbtc');
-    s = s.replace(/^cib\s*[-–—]?\s*metro\s*bank\b/, 'cash in bank mbtc');
-    s = s.replace(/\ba\s*\/\s*r\b/g, 'account receivable');
-    s = s.replace(/\ba\s*\/\s*p\b/g, 'account payable');
-    s = s.replace(/\baccum\.?\s*depr\.?\b/g, 'accumulated depreciation');
-    s = s.replace(/\bcash\s+in\s+(?:coop(?:erative)?\s+)?federation\b/g, 'cash in coop federation');
-    s = s.replace(/\bpag\s*[-–—]?\s*ibig\b/g, 'pagibig');
-    s = s.replace(/\baccounts\b/g, 'account');
-    s = s.replace(/\bloans\b/g, 'loan');
-    s = s.replace(/\bfurnitures\b/g, 'furniture');
-    s = s.replace(/\bfixtures\b/g, 'fixture');
-    s = s.replace(/\bfixture\s+and\s+furniture\b/g, 'furniture and fixture');
-    s = s.replace(/\bdeposit\s+on\s+returnable\s+containers?\b/g, 'returnable container deposit');
-    s = s.replace(/\bequipments\b/g, 'equipment');
-    s = s.replace(/\bemployees\b/g, 'employee');
-    s = s.replace(/\bsupplies\b/g, 'supply');
-    s = s.replace(/\brepairs\b/g, 'repair');
-    s = s.replace(/\bmeetings\b/g, 'meeting');
-    s = s.replace(/\bseminars\b/g, 'seminar');
-    s = s.replace(/\btrainings\b/g, 'training');
-    s = s.replace(/\bsalaries\b/g, 'salary');
-    s = s.replace(/\bexpenses\b/g, 'expense');
-    s = s.replace(/\bfees\b/g, 'fee');
-    s = s.replace(/\bcommon\s+shares?\s*[-–—]?\s*subscribed\s*(?:&|and)\s*paid\s*[-–—]?\s*up\b/g, 'common share');
-    s = s.replace(/\bshares\b/g, 'share');
-    return s.replace(/[^a-z0-9]+/g, ' ').trim();
-  };
+  const canonicalKey = canonicalGlAccountKey;
 
   for (const row of coaRes.rows) {
     if (row.account_title && row.account_type) {
@@ -790,6 +841,7 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
 
   await ensureManualJournalTables();
   await ensureImportedOpeningBalancesTable();
+  await ensureOpeningBalanceOverridesTable();
 
   // Seed all official Book of Accounts (chart_of_accounts)
   if (coaRes.rows.length > 0) {
@@ -800,72 +852,103 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
     }
   }
 
-  const importedOpeningRes = await pool.query(
-    `SELECT id, source_label, account_code, account_name, account_type, normal_balance, opening_balance
-     FROM imported_opening_balances
-     WHERE target_year = $1
-     ORDER BY id ASC`,
-    [targetYear]
-  );
+  const [importedOpeningRes, openingOverridesRes] = await Promise.all([
+    pool.query(
+      `SELECT id, source_label, account_code, account_name, account_type, normal_balance, opening_balance
+       FROM imported_opening_balances
+       WHERE target_year = $1
+       ORDER BY id ASC`,
+      [targetYear]
+    ),
+    pool.query(
+      `SELECT id, account_name, account_key, account_type, normal_balance, opening_balance, updated_by
+       FROM account_opening_overrides
+       WHERE target_year = $1
+       ORDER BY id ASC`,
+      [targetYear]
+    ),
+  ]);
 
+  const overrideMap = new Map();
+  for (const ov of openingOverridesRes.rows) {
+    if (ov.account_key) {
+      overrideMap.set(ov.account_key, ov);
+    }
+  }
+  const appliedOverrideKeys = new Set();
   const baselineAccountKeys = new Set();
+
+  const applyOpeningEntry = (acc, val, normal, desc) => {
+    const rounded = round2(val);
+    if (rounded === 0) return;
+    acc.opening_balance = round2(acc.opening_balance + rounded);
+    if (normal === 'debit') {
+      if (rounded >= 0) {
+        acc.debit_total = round2(acc.debit_total + rounded);
+        acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: rounded, source_type: 'opening' });
+      } else {
+        acc.credit_total = round2(acc.credit_total + Math.abs(rounded));
+        acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(rounded), source_type: 'opening' });
+      }
+    } else {
+      if (rounded >= 0) {
+        acc.credit_total = round2(acc.credit_total + rounded);
+        acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: rounded, source_type: 'opening' });
+      } else {
+        acc.debit_total = round2(acc.debit_total + Math.abs(rounded));
+        acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(rounded), source_type: 'opening' });
+      }
+    }
+  };
 
   if (!(exactMonth && targetMonth)) {
     if (importedOpeningRes.rows.length > 0) {
       for (const row of importedOpeningRes.rows) {
-        const val = round2(row.opening_balance);
-        if (val === 0) continue;
-        const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
         const normalizedOpeningName = normalizeGlAccountTitle(row.account_name);
-        const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
-        baselineAccountKeys.add(canonicalKey(normalizedOpeningName) || normalizedOpeningName.toLowerCase());
-        acc.opening_balance = round2(acc.opening_balance + val);
-        const desc = row.source_label || 'Imported Opening Balance';
-        if (normal === 'debit') {
-          if (val >= 0) {
-            acc.debit_total = round2(acc.debit_total + val);
-            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
-          } else {
-            acc.credit_total = round2(acc.credit_total + Math.abs(val));
-            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
-          }
+        const accKey = canonicalKey(normalizedOpeningName) || normalizedOpeningName.toLowerCase();
+        baselineAccountKeys.add(accKey);
+        const ov = overrideMap.get(accKey);
+        if (ov) {
+          appliedOverrideKeys.add(accKey);
+          const ovNormal = ov.normal_balance === 'credit' ? 'credit' : 'debit';
+          const acc = ensureAccount(normalizedOpeningName, ov.account_type || row.account_type, ovNormal);
+          applyOpeningEntry(acc, ov.opening_balance, ovNormal, `Opening Balance (Edited by ${ov.updated_by || 'Admin'})`);
         } else {
-          if (val >= 0) {
-            acc.credit_total = round2(acc.credit_total + val);
-            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: desc, amount: val, source_type: 'opening' });
-          } else {
-            acc.debit_total = round2(acc.debit_total + Math.abs(val));
-            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: `${desc} (Contra)`, amount: Math.abs(val), source_type: 'opening' });
-          }
+          const val = round2(row.opening_balance);
+          const normal = row.normal_balance === 'credit' ? 'credit' : 'debit';
+          const acc = ensureAccount(normalizedOpeningName, row.account_type, normal);
+          applyOpeningEntry(acc, val, normal, row.source_label || 'Imported Opening Balance');
         }
       }
     } else if (targetYear === 2026 || targetYear === 2025) {
       const field = targetYear === 2026 ? 'cur' : 'prev';
       for (const cfg of Object.values(OPENING_BASELINE)) {
-        const val = round2(cfg[field]);
-        if (val === 0) continue;
         const normalizedBaselineName = normalizeGlAccountTitle(cfg.label);
-        const acc = ensureAccount(normalizedBaselineName, cfg.type, cfg.normal);
-        baselineAccountKeys.add(canonicalKey(normalizedBaselineName) || normalizedBaselineName.toLowerCase());
-        acc.opening_balance = val;
-        if (cfg.normal === 'debit') {
-          if (val >= 0) {
-            acc.debit_total += val;
-            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
-          } else {
-            acc.credit_total += Math.abs(val);
-            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance (Contra)', amount: Math.abs(val), source_type: 'opening' });
-          }
+        const accKey = canonicalKey(normalizedBaselineName) || normalizedBaselineName.toLowerCase();
+        baselineAccountKeys.add(accKey);
+        const ov = overrideMap.get(accKey);
+        if (ov) {
+          appliedOverrideKeys.add(accKey);
+          const ovNormal = ov.normal_balance === 'credit' ? 'credit' : 'debit';
+          const acc = ensureAccount(normalizedBaselineName, ov.account_type || cfg.type, ovNormal);
+          applyOpeningEntry(acc, ov.opening_balance, ovNormal, `Opening Balance (Edited by ${ov.updated_by || 'Admin'})`);
         } else {
-          if (val >= 0) {
-            acc.credit_total += val;
-            acc.credits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: val, source_type: 'opening' });
-          } else {
-            acc.debit_total += Math.abs(val);
-            acc.debits.push({ date: `${targetYear}-01-01`, jev_no: 'OPENING', description: 'Audited Opening Balance', amount: Math.abs(val), source_type: 'opening' });
-          }
+          const val = round2(cfg[field]);
+          const acc = ensureAccount(normalizedBaselineName, cfg.type, cfg.normal);
+          applyOpeningEntry(acc, val, cfg.normal, 'Audited Opening Balance');
         }
       }
+    }
+
+    // Apply any explicit opening balance overrides for accounts not in baseline/import
+    for (const [ovKey, ov] of overrideMap.entries()) {
+      baselineAccountKeys.add(ovKey);
+      if (appliedOverrideKeys.has(ovKey)) continue;
+      appliedOverrideKeys.add(ovKey);
+      const normalizedOvName = normalizeGlAccountTitle(ov.account_name);
+      const ovNormal = ov.normal_balance === 'credit' ? 'credit' : 'debit';
+      const acc = ensureAccount(normalizedOvName, ov.account_type, ovNormal);
+      applyOpeningEntry(acc, ov.opening_balance, ovNormal, `Opening Balance (Edited by ${ov.updated_by || 'Admin'})`);
     }
 
     // Carry forward prior-year Manual JEVs (entry_date < targetYear-01-01) for Balance Sheet accounts

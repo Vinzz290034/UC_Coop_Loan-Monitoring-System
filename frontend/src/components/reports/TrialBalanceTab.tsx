@@ -7,7 +7,7 @@ import * as XLSX from 'xlsx';
 import api from '@/lib/api';
 import { useAuth } from '@/context/AuthContext';
 import AnimatedSelect from '@/components/ui/AnimatedSelect';
-import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink, ChevronDown, Check } from 'lucide-react';
+import { Search, RefreshCw, CheckCircle2, AlertTriangle, Scale, X, Layers, Upload, FileSpreadsheet, Loader2, ExternalLink, ChevronDown, Check, Edit3 } from 'lucide-react';
 
 const ACCOUNT_TYPES = ['Asset', 'Liabilities', 'Equity', 'Revenue', 'Expense'] as const;
 
@@ -279,6 +279,14 @@ export default function TrialBalanceTab({
     currentType: string;
     nextType: string;
   } | null>(null);
+  const [editingOpeningAccount, setEditingOpeningAccount] = useState<{
+    account_name: string;
+    account_type: string;
+    normal_balance: 'debit' | 'credit';
+    opening_balance: string;
+  } | null>(null);
+  const [savingOpeningBalance, setSavingOpeningBalance] = useState(false);
+  const [openingBalanceError, setOpeningBalanceError] = useState<string | null>(null);
 
   const handleChangeAccountType = async (accountName: string, nextType: string) => {
     try {
@@ -315,6 +323,10 @@ export default function TrialBalanceTab({
         map[`${acc.account_type}::${acc.account_name}`] = acc;
       }
       setTAccountsByKey(map);
+      setSelectedTAccount((prev) => {
+        if (!prev) return null;
+        return map[`${prev.account_type}::${prev.account_name}`] || prev;
+      });
       setRows(tb.rows || []);
       setTotals({
         total_debit: tb.total_debit || 0,
@@ -771,8 +783,43 @@ export default function TrialBalanceTab({
                   className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-outline-variant/60 bg-surface-container-low dark:bg-surface-container text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
                 />
               </div>
-              <div className="text-[11px] text-neutral-500 font-mono">
-                {selectedTAccount.debits.length} Dr • {selectedTAccount.credits.length} Cr
+              <div className="flex items-center gap-3">
+                <span className="text-[11px] text-neutral-500 font-mono">
+                  {selectedTAccount.debits.length} Dr • {selectedTAccount.credits.length} Cr
+                </span>
+                {isAdmin && !month && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const openDr = selectedTAccount.debits
+                        .filter((d) => d.source_type === 'opening')
+                        .reduce((s, d) => s + (Number(d.amount) || 0), 0);
+                      const openCr = selectedTAccount.credits
+                        .filter((c) => c.source_type === 'opening')
+                        .reduce((s, c) => s + (Number(c.amount) || 0), 0);
+                      const netOpen = Math.round((openDr - openCr) * 100) / 100;
+                      const defaultNormal: 'debit' | 'credit' =
+                        netOpen < 0
+                          ? 'credit'
+                          : netOpen > 0
+                          ? 'debit'
+                          : selectedTAccount.normal === 'credit'
+                          ? 'credit'
+                          : 'debit';
+                      setOpeningBalanceError(null);
+                      setEditingOpeningAccount({
+                        account_name: selectedTAccount.account_name,
+                        account_type: selectedTAccount.account_type,
+                        normal_balance: defaultNormal,
+                        opening_balance: String(Math.abs(netOpen)),
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    <Edit3 className="w-3 h-3" />
+                    <span>Edit Opening Balance</span>
+                  </button>
+                )}
               </div>
             </div>
 
@@ -1302,6 +1349,143 @@ export default function TrialBalanceTab({
         </div>,
         document.body
       )}
+
+      {/* Edit Opening Balance Modal (Admin Only) */}
+      {editingOpeningAccount &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => !savingOpeningBalance && setEditingOpeningAccount(null)}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-high border border-outline-variant/80 rounded-3xl w-full max-w-md shadow-2xl overflow-hidden animate-modal-pop"
+            >
+              <div className="px-6 py-4 border-b border-outline-variant/60 bg-neutral-50 dark:bg-surface-container flex items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-black text-on-surface dark:text-white">
+                    Edit Opening Balance ({year})
+                  </h3>
+                  <p className="text-[11px] text-neutral-500 mt-0.5 truncate max-w-[300px]">
+                    {editingOpeningAccount.account_name}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={savingOpeningBalance}
+                  onClick={() => setEditingOpeningAccount(null)}
+                  className="p-1.5 rounded-full hover:bg-neutral/10 text-neutral-500 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                {openingBalanceError && (
+                  <div className="px-3 py-2 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-medium">
+                    {openingBalanceError}
+                  </div>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1.5">
+                    Normal Side
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['debit', 'credit'] as const).map((side) => {
+                      const active = editingOpeningAccount.normal_balance === side;
+                      return (
+                        <button
+                          key={side}
+                          type="button"
+                          onClick={() =>
+                            setEditingOpeningAccount({ ...editingOpeningAccount, normal_balance: side })
+                          }
+                          className={`py-2 rounded-xl text-xs font-bold border transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#064e3b] text-white border-[#064e3b] shadow-xs'
+                              : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-outline-variant/60 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                          }`}
+                        >
+                          {side === 'debit' ? 'Debit (Dr)' : 'Credit (Cr)'}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-neutral-600 dark:text-neutral-300 mb-1.5">
+                    Opening Balance (₱)
+                  </label>
+                  <input
+                    type="number"
+                    step="0.01"
+                    value={editingOpeningAccount.opening_balance}
+                    onChange={(e) =>
+                      setEditingOpeningAccount({ ...editingOpeningAccount, opening_balance: e.target.value })
+                    }
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-sm font-mono font-bold text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                    placeholder="0.00"
+                  />
+                </div>
+
+                <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-[11px] text-amber-800 dark:text-amber-300">
+                  Updates the <span className="font-bold">OPENING</span> balance for{' '}
+                  <span className="font-bold">{year}</span> in General Ledger, Trial Balance, and Balance Sheet.
+                  If not offset on another account, <span className="font-bold">Ledger Balance</span> will show a variance.
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    disabled={savingOpeningBalance}
+                    onClick={() => setEditingOpeningAccount(null)}
+                    className="px-4 py-2 rounded-xl border border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold text-on-surface dark:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={savingOpeningBalance}
+                    onClick={async () => {
+                      const num = Number(editingOpeningAccount.opening_balance);
+                      if (Number.isNaN(num)) {
+                        setOpeningBalanceError('Please enter a valid amount.');
+                        return;
+                      }
+                      try {
+                        setSavingOpeningBalance(true);
+                        setOpeningBalanceError(null);
+                        await api.patch('/reports/trial-balance/opening-balance', {
+                          year,
+                          account_name: editingOpeningAccount.account_name,
+                          account_type: editingOpeningAccount.account_type,
+                          normal_balance: editingOpeningAccount.normal_balance,
+                          opening_balance: num,
+                        });
+                        setEditingOpeningAccount(null);
+                        await loadTrialBalance();
+                      } catch (err: any) {
+                        setOpeningBalanceError(
+                          err?.response?.data?.error?.message || 'Failed to update opening balance.'
+                        );
+                      } finally {
+                        setSavingOpeningBalance(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {savingOpeningBalance && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>{savingOpeningBalance ? 'Saving...' : 'Save Opening Balance'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Confirmation Modal for Account Type Change */}
       {pendingTypeChange &&

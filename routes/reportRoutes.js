@@ -31,7 +31,8 @@ import {
   clearImportedOpeningBalances,
   createManualJournalEntry,
   deleteManualJournalEntry,
-  updateAccountTypeOverride
+  updateAccountTypeOverride,
+  updateAccountOpeningBalance
 } from '../controllers/reportController.js';
 import { exportDatabaseBackup } from '../controllers/backupController.js';
 import { protect, restrictTo } from '../middleware/authMiddleware.js';
@@ -97,6 +98,7 @@ router.get('/trial-balance', getTrialBalanceReport);
 router.post('/trial-balance/import', importTrialBalanceOpeningBalances);
 router.delete('/trial-balance/import', clearImportedOpeningBalances);
 router.patch('/trial-balance/account-type', restrictTo('admin'), updateAccountTypeOverride);
+router.patch('/trial-balance/opening-balance', restrictTo('admin'), updateAccountOpeningBalance);
 router.post('/journal-entries', createManualJournalEntry);
 router.delete('/journal-entries/:id', deleteManualJournalEntry);
 

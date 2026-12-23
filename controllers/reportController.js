@@ -4,7 +4,7 @@ import { exportToExcel } from '../services/reportExporter.js';
 import XLSX from 'xlsx';
 import fs from 'fs';
 import { generateNextMemberNo } from '../utils/memberIdGenerator.js';
-import { buildAccountingLedger, ensureManualJournalTables, ensureImportedOpeningBalancesTable } from '../services/accountingLedgerService.js';
+import { buildAccountingLedger, ensureManualJournalTables, ensureImportedOpeningBalancesTable, upsertAccountOpeningOverride } from '../services/accountingLedgerService.js';
 
 const parseJsonArray = (raw) => {
   let cur = raw;
@@ -6912,6 +6912,47 @@ export const updateAccountTypeOverride = async (req, res, next) => {
       success: true,
       data: { account_name: accountName, account_type: matchedType },
       message: `Updated "${accountName}" type to ${matchedType}.`
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update or override an account's Opening Balance for a given year
+// @route   PATCH /api/reports/trial-balance/opening-balance
+// @access  Protected (Admin)
+export const updateAccountOpeningBalance = async (req, res, next) => {
+  try {
+    const year = parseInt(String(req.body?.year ?? ''), 10);
+    const accountName = String(req.body?.account_name || '').trim();
+    const accountType = String(req.body?.account_type || '').trim() || null;
+    const normalBalance = String(req.body?.normal_balance || 'debit').toLowerCase() === 'credit' ? 'credit' : 'debit';
+    const openingBalance = Number(req.body?.opening_balance);
+
+    if (Number.isNaN(year) || year < 2000 || year > 2100) {
+      return res.status(400).json({ success: false, error: { message: 'Valid year is required.' } });
+    }
+    if (!accountName) {
+      return res.status(400).json({ success: false, error: { message: 'account_name is required.' } });
+    }
+    if (Number.isNaN(openingBalance)) {
+      return res.status(400).json({ success: false, error: { message: 'Valid opening_balance number is required.' } });
+    }
+
+    const updatedBy = req.user?.username || 'Admin';
+    const saved = await upsertAccountOpeningOverride({
+      targetYear: year,
+      accountName,
+      accountType,
+      normalBalance,
+      openingBalance,
+      updatedBy,
+    });
+
+    return res.status(200).json({
+      success: true,
+      data: saved,
+      message: `Updated ${year} opening balance for "${accountName}".`
     });
   } catch (error) {
     next(error);
