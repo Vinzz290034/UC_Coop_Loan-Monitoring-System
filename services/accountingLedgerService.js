@@ -435,6 +435,8 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
           normal: l.normal || cls.normal,
           debit: round2(l.debit),
           credit: round2(l.credit),
+          ...(l.description ? { description: l.description } : {}),
+          ...(l.payee ? { payee: l.payee } : {}),
         };
       })
       .filter((l) => l.account_name && (l.debit > 0 || l.credit > 0));
@@ -478,12 +480,26 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
         const rawAmt = parseFloat(d.amount) || 0;
         const absAmt = Math.abs(rawAmt);
         if (!boa || absAmt <= 0) continue;
+        const lineDesc = String(d.remarks || d.particulars || d.description || '').trim();
+        const linePayee = String(d.recipient || '').trim();
         const isCreditLine = Boolean(d.is_credit) || rawAmt < 0;
         if (isCreditLine) {
-          lines.push({ account_name: boa, debit: 0, credit: absAmt });
+          lines.push({
+            account_name: boa,
+            debit: 0,
+            credit: absAmt,
+            ...(lineDesc ? { description: lineDesc } : {}),
+            ...(linePayee ? { payee: linePayee } : {}),
+          });
           netBankCredit -= absAmt;
         } else {
-          lines.push({ account_name: boa, debit: absAmt, credit: 0 });
+          lines.push({
+            account_name: boa,
+            debit: absAmt,
+            credit: 0,
+            ...(lineDesc ? { description: lineDesc } : {}),
+            ...(linePayee ? { payee: linePayee } : {}),
+          });
           netBankCredit += absAmt;
         }
       }
@@ -1047,8 +1063,8 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
           member_id: je.member_id,
           date: je.date,
           jev_no: je.jev_no,
-          payee: je.payee,
-          description: je.description,
+          payee: line.payee || je.payee,
+          description: line.description || je.description,
           amount: line.debit,
           source_type: je.source_type,
         });
@@ -1060,8 +1076,8 @@ export async function buildAccountingLedger({ year, month = null, exactMonth = f
           member_id: je.member_id,
           date: je.date,
           jev_no: je.jev_no,
-          payee: je.payee,
-          description: je.description,
+          payee: line.payee || je.payee,
+          description: line.description || je.description,
           amount: line.credit,
           source_type: je.source_type,
         });
