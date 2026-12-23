@@ -1110,6 +1110,17 @@ export default function MemberProfilePage({ params }: MemberProfileProps) {
                             return true;
                           })
                           .sort((a, b) => {
+                            const lafA = String(a.laf_no || '').trim();
+                            const lafB = String(b.laf_no || '').trim();
+                            if (lafA && lafB) {
+                              const cmp = lafB.localeCompare(lafA, undefined, {
+                                numeric: true,
+                                sensitivity: 'base',
+                              });
+                              if (cmp !== 0) return cmp;
+                            } else if (lafA !== lafB) {
+                              return lafB ? 1 : -1;
+                            }
                             const tA = new Date(a.disbursed_at || a.created_at || 0).getTime();
                             const tB = new Date(b.disbursed_at || b.created_at || 0).getTime();
                             return tB - tA;
