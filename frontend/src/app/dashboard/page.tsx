@@ -3819,11 +3819,11 @@ export default function OverviewPage() {
               </button>
 
               <button
-                onClick={() => router.push('/dashboard/billing')}
+                onClick={() => router.push('/dashboard/general-journal?tab=revolving_vouchers&action=new')}
                 className="flex flex-col items-center gap-2 p-4 border border-outline-variant/50 hover:border-primary/50 dark:hover:border-secondary/50 rounded-2xl text-center hover:bg-neutral/5 transition-all group active:scale-95 cursor-pointer"
               >
-                <CalendarCheck className="w-6 h-6 text-primary dark:text-secondary group-hover:scale-115 transition-transform" />
-                <span className="font-body text-xs font-bold text-on-surface dark:text-white">Billing Collection Queue</span>
+                <WalletCards className="w-6 h-6 text-primary dark:text-secondary group-hover:scale-115 transition-transform" />
+                <span className="font-body text-xs font-bold text-on-surface dark:text-white">Revolving Fund Vouchers</span>
               </button>
 
               <button

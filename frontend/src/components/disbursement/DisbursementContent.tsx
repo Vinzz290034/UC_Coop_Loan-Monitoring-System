@@ -141,12 +141,14 @@ const REVOLVING_FUND_CLASSIFICATIONS: RevolvingFundClassification[] = [
   { name: 'Revolving Fund - Petty Cash', defaultAmount: 3000, shortName: 'Petty Cash' },
   { name: 'Revolving Fund - Rice', defaultAmount: 50000, shortName: 'Rice' },
   { name: 'Revolving Fund - Manager', defaultAmount: 100000, shortName: 'Manager' },
+  { name: 'Revolving Fund - Petty Cash (GoodApps)', defaultAmount: 150000, shortName: 'Petty Cash (GoodApps)' },
 ];
 
 const detectRfClassification = (cv?: any, rows?: any[]): string => {
+  const sortedClassifications = [...REVOLVING_FUND_CLASSIFICATIONS].sort((a, b) => b.name.length - a.name.length);
   const directClass = String(cv?.rf_classification || cv?.revolving_fund_classification || '').trim();
   if (directClass) {
-    for (const c of REVOLVING_FUND_CLASSIFICATIONS) {
+    for (const c of sortedClassifications) {
       if (directClass.toLowerCase().includes(c.name.toLowerCase()) || directClass.toLowerCase().includes(c.shortName.toLowerCase())) {
         return c.name;
       }
@@ -1691,6 +1693,14 @@ export function DisbursementContent({
   const [newCvRows, setNewCvRows] = useState<CvRowItem[]>([
     { id: 'new-row-1', date: '', voucher_no: '', description: '', remarks: '', recipient: '', debit: '', credit: '' }
   ]);
+  const [isRfPickerOpen, setIsRfPickerOpen] = useState(false);
+  const [rfPickerLoading, setRfPickerLoading] = useState(false);
+  const [rfPickerApplying, setRfPickerApplying] = useState(false);
+  const [rfPickerForms, setRfPickerForms] = useState<any[]>([]);
+  const [rfPickerSelectedIds, setRfPickerSelectedIds] = useState<string[]>([]);
+  const [rfPickerSearch, setRfPickerSearch] = useState('');
+  const [rfPickerIncludeAll, setRfPickerIncludeAll] = useState(false);
+  const [rfPickerError, setRfPickerError] = useState<string | null>(null);
 
   // Edit Check Voucher State
   const [editCvFormData, setEditCvFormData] = useState({
@@ -4456,6 +4466,98 @@ export function DisbursementContent({
     }
   };
 
+  const fetchRfPickerForms = async (includeAll: boolean) => {
+    try {
+      setRfPickerLoading(true);
+      setRfPickerError(null);
+      const res = await api.get('/revolving-funds', {
+        params: {
+          limit: 100,
+          status: includeAll ? 'all' : 'open',
+        },
+      });
+      setRfPickerForms(Array.isArray(res.data?.data) ? res.data.data : []);
+    } catch (err: any) {
+      setRfPickerError(err?.response?.data?.error?.message || 'Failed to load Revolving Fund vouchers.');
+    } finally {
+      setRfPickerLoading(false);
+    }
+  };
+
+  const openRfVoucherPicker = () => {
+    setRfPickerSelectedIds([]);
+    setRfPickerSearch('');
+    setRfPickerIncludeAll(false);
+    setIsRfPickerOpen(true);
+    fetchRfPickerForms(false);
+  };
+
+  const handleApplyRfVouchers = async () => {
+    if (rfPickerSelectedIds.length === 0) return;
+    try {
+      setRfPickerApplying(true);
+      setRfPickerError(null);
+      const responses = await Promise.all(
+        rfPickerSelectedIds.map((id) => api.get(`/revolving-funds/${id}`))
+      );
+      const loadedRows: CvRowItem[] = [];
+      let totalDebit = 0;
+      const fallbackDate = newCvDate || new Date().toISOString().split('T')[0];
+
+      responses.forEach((res, formIdx) => {
+        const form = res.data?.data;
+        const items = Array.isArray(form?.items) ? form.items : [];
+        items.forEach((item: any, itemIdx: number) => {
+          if (item?.is_cancelled) return;
+          const amt = parseFloat(item?.amount) || 0;
+          if (amt <= 0) return;
+          totalDebit += amt;
+          const rawDate = item?.item_date ? String(item.item_date).slice(0, 10) : fallbackDate;
+          loadedRows.push({
+            id: `rf-import-${Date.now()}-${formIdx}-${itemIdx}`,
+            date: rawDate,
+            voucher_no: String(form?.lf_no || item?.form_no || item?.voucher_no || '').trim(),
+            description: String(item?.account_name || 'Short Term Loan').trim(),
+            remarks: String(item?.particulars || '').trim(),
+            recipient: String(item?.recipient || '').trim(),
+            debit: amt.toFixed(2),
+            credit: '',
+          });
+        });
+      });
+
+      if (loadedRows.length === 0) {
+        setRfPickerError('The selected Revolving Fund form(s) have no active line items with amounts > ₱0.');
+        return;
+      }
+
+      const creditBankLabel =
+        newCvBankName === 'MBTC'
+          ? 'Cash in Bank - MBTC'
+          : newCvBankName === 'Vault' || newCvBankName === 'Cash in Vault'
+          ? 'Cash in Vault'
+          : 'Cash in Bank - BDO';
+
+      loadedRows.push({
+        id: `rf-import-credit-${Date.now()}`,
+        date: fallbackDate,
+        voucher_no: '',
+        description: creditBankLabel,
+        remarks: `Replenishment of ${rfPickerSelectedIds.length} Revolving Fund form(s)`,
+        recipient: newCvPayee || '',
+        debit: '',
+        credit: totalDebit.toFixed(2),
+      });
+
+      setNewCvRows(loadedRows);
+      setIsRfPickerOpen(false);
+    } catch (err: any) {
+      setRfPickerError(err?.response?.data?.error?.message || 'Failed to load items from selected Revolving Fund form(s).');
+    } finally {
+      setRfPickerApplying(false);
+    }
+  };
+
   // Open Create Check Voucher Modal
   const openCreateCheckVoucherModal = () => {
     const today = new Date().toISOString().split('T')[0];
@@ -5607,14 +5709,19 @@ export function DisbursementContent({
                 {/* Revolving Fund Classification & Fund Amount */}
                 {isTrueRevolvingFundVoucher(null, newCvCategory) ? (
                   <div className="p-4 rounded-2xl bg-emerald-50/60 dark:bg-emerald-950/20 border border-emerald-500/30 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                         <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                         Revolving Fund Classification
                       </span>
-                      <span className="text-[10px] text-emerald-700/80 dark:text-emerald-400/80 font-medium">
-                        Selecting classification auto-fills the default fund amount and balancing credit row.
-                      </span>
+                      <button
+                        type="button"
+                        onClick={openRfVoucherPicker}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-[11px] font-bold shadow-xs transition-all cursor-pointer"
+                      >
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                        <span>Load Open Revolving Vouchers</span>
+                      </button>
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
@@ -8395,6 +8502,204 @@ export function DisbursementContent({
           loadCheckVouchers();
         }}
       />
+
+      {/* Load Open Revolving Fund Vouchers Picker Modal */}
+      {isRfPickerOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => !rfPickerApplying && setIsRfPickerOpen(false)}
+            className="fixed inset-0 z-[200] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-3xl shadow-2xl overflow-hidden animate-modal-pop flex flex-col max-h-[86vh]"
+            >
+              <div className="px-6 py-4 border-b border-outline-variant/40 flex items-center justify-between bg-surface-container-low dark:bg-surface-container-high/40">
+                <div>
+                  <h3 className="font-headline text-base font-bold text-on-surface dark:text-white">
+                    Load Open Revolving Fund Vouchers
+                  </h3>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">
+                    Select signed Revolving Fund liquidation forms to auto-fill all Debit lines and the balancing Credit row.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={rfPickerApplying}
+                  onClick={() => setIsRfPickerOpen(false)}
+                  className="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="px-6 pt-4 pb-2 flex flex-wrap items-center justify-between gap-3">
+                <div className="relative flex-1 min-w-[220px]">
+                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={rfPickerSearch}
+                    onChange={(e) => setRfPickerSearch(e.target.value)}
+                    placeholder="Search LF #, sheet name, custodian..."
+                    className="w-full pl-9 pr-3 py-2 rounded-xl border border-outline-variant/60 bg-white dark:bg-neutral-900 text-xs text-on-surface dark:text-white outline-none focus:border-emerald-500"
+                  />
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-neutral-600 dark:text-neutral-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rfPickerIncludeAll}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setRfPickerIncludeAll(next);
+                      fetchRfPickerForms(next);
+                    }}
+                    className="rounded border-outline-variant text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Include replenished/closed forms</span>
+                </label>
+              </div>
+
+              <div className="px-6 py-3 overflow-y-auto flex-1">
+                {rfPickerError && (
+                  <div className="mb-3 px-3.5 py-2.5 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs font-medium">
+                    {rfPickerError}
+                  </div>
+                )}
+
+                {rfPickerLoading ? (
+                  <div className="py-12 flex items-center justify-center gap-2 text-xs text-neutral-500">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                    <span>Loading Revolving Fund forms...</span>
+                  </div>
+                ) : (() => {
+                  const q = rfPickerSearch.trim().toLowerCase();
+                  const filtered = q
+                    ? rfPickerForms.filter((f) =>
+                        [f.lf_no, f.sheet_name, f.custodian_name, f.voucher_no]
+                          .filter(Boolean)
+                          .join(' ')
+                          .toLowerCase()
+                          .includes(q)
+                      )
+                    : rfPickerForms;
+
+                  if (filtered.length === 0) {
+                    return (
+                      <div className="border border-dashed border-outline-variant/50 rounded-2xl py-10 text-center text-xs text-neutral-400 italic">
+                        No Revolving Fund forms found.
+                      </div>
+                    );
+                  }
+
+                  return (
+                    <div className="border border-outline-variant/40 rounded-2xl overflow-hidden">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead className="bg-neutral-50 dark:bg-surface-container text-[10px] font-bold uppercase text-neutral-500 border-b border-outline-variant/40">
+                          <tr>
+                            <th className="p-3 w-10"></th>
+                            <th className="p-3">LF No.</th>
+                            <th className="p-3">Classification / Sheet</th>
+                            <th className="p-3">Custodian</th>
+                            <th className="p-3 text-center">Items</th>
+                            <th className="p-3 text-right">Liquidated (₱)</th>
+                            <th className="p-3 text-center">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-outline-variant/30">
+                          {filtered.map((f) => {
+                            const idStr = String(f.id);
+                            const selected = rfPickerSelectedIds.includes(idStr);
+                            return (
+                              <tr
+                                key={idStr}
+                                onClick={() =>
+                                  setRfPickerSelectedIds((prev) =>
+                                    prev.includes(idStr)
+                                      ? prev.filter((x) => x !== idStr)
+                                      : [...prev, idStr]
+                                  )
+                                }
+                                className={`cursor-pointer transition-colors ${
+                                  selected
+                                    ? 'bg-emerald-50/70 dark:bg-emerald-950/30'
+                                    : 'hover:bg-neutral/5'
+                                }`}
+                              >
+                                <td className="p-3 text-center">
+                                  <input
+                                    type="checkbox"
+                                    checked={selected}
+                                    onChange={() => {}}
+                                    className="rounded border-outline-variant text-emerald-600 focus:ring-emerald-500 cursor-pointer"
+                                  />
+                                </td>
+                                <td className="p-3 font-mono font-bold text-emerald-700 dark:text-emerald-300">
+                                  {f.lf_no || `LF-${f.id}`}
+                                </td>
+                                <td className="p-3 font-semibold text-on-surface dark:text-white">
+                                  {f.sheet_name || '—'}
+                                </td>
+                                <td className="p-3 text-neutral-600 dark:text-neutral-300">
+                                  {f.custodian_name || '—'}
+                                </td>
+                                <td className="p-3 text-center font-mono">
+                                  {f.item_count ?? 0}
+                                </td>
+                                <td className="p-3 text-right font-mono font-bold">
+                                  ₱{Number(f.total_liquidated || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                                </td>
+                                <td className="p-3 text-center">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                                      f.status === 'open'
+                                        ? 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                                        : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                    }`}
+                                  >
+                                    {f.status || 'open'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                })()}
+              </div>
+
+              <div className="px-6 py-4 border-t border-outline-variant/40 flex items-center justify-between gap-3 bg-surface-container-low dark:bg-surface-container-high/40">
+                <span className="text-xs text-neutral-500">
+                  {rfPickerSelectedIds.length} form{rfPickerSelectedIds.length === 1 ? '' : 's'} selected
+                </span>
+                <div className="flex items-center gap-2.5">
+                  <button
+                    type="button"
+                    disabled={rfPickerApplying}
+                    onClick={() => setIsRfPickerOpen(false)}
+                    className="px-4 py-2 rounded-xl border border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold text-on-surface dark:text-white cursor-pointer disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={rfPickerApplying || rfPickerSelectedIds.length === 0}
+                    onClick={handleApplyRfVouchers}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer disabled:opacity-50"
+                  >
+                    {rfPickerApplying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    <span>
+                      {rfPickerApplying ? 'Loading Rows...' : 'Load Selected into Check Voucher'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

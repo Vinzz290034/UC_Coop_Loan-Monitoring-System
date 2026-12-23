@@ -4,6 +4,7 @@ import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import api from '@/lib/api';
+import AnimatedSelect from '@/components/ui/AnimatedSelect';
 import UnifiedCvLfPrintModal from '@/components/loans/UnifiedCvLfPrintModal';
 import { dedupeAccountOptions, isCooperativeFundCategory } from '@/lib/accountCategories';
 import {
@@ -40,6 +41,7 @@ interface LiquidationItem {
   item_date?: string | null;
   item_date_raw?: string | null;
   particulars: string;
+  recipient?: string;
   amount: number;
   account_name?: string;
   category?: string;
@@ -78,7 +80,16 @@ interface RevolvingFundsTabProps {
   initialSearch?: string;
   targetLiquidationId?: string;
   onClearTarget?: () => void;
+  autoOpenCreate?: boolean;
 }
+
+export const REVOLVING_FUND_TYPES = [
+  { name: 'Revolving Fund - Honorarium & Wages', shortName: 'Honorarium & Wages', defaultAmount: 56100 },
+  { name: 'Revolving Fund - Petty Cash', shortName: 'Petty Cash', defaultAmount: 3000 },
+  { name: 'Revolving Fund - Rice', shortName: 'Rice', defaultAmount: 50000 },
+  { name: 'Revolving Fund - Manager', shortName: 'Manager', defaultAmount: 100000 },
+  { name: 'Revolving Fund - Petty Cash (GoodApps)', shortName: 'Petty Cash (GoodApps)', defaultAmount: 150000 },
+] as const;
 
 export const CATEGORY_OPTIONS = [
   {
@@ -222,13 +233,15 @@ export default function RevolvingFundsTab({
   onViewCheckVoucher,
   initialSearch,
   targetLiquidationId,
-  onClearTarget
+  onClearTarget,
+  autoOpenCreate
 }: RevolvingFundsTabProps) {
   const [liquidations, setLiquidations] = useState<LiquidationForm[]>([]);
   const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState(initialSearch || '');
   const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'replenished' | 'closed'>('all');
+  const [rfTypeFilter, setRfTypeFilter] = useState<string>('all');
   const [page, setPage] = useState(1);
   const [limit] = useState(20);
   const [totalPages, setTotalPages] = useState(1);
@@ -243,6 +256,7 @@ export default function RevolvingFundsTab({
 
   // Expanded LF IDs for inline accordion breakdown
   const [expandedIds, setExpandedIds] = useState<string[]>([]);
+  const [breakdownLf, setBreakdownLf] = useState<LiquidationForm | null>(null);
   const [expandedDetailsMap, setExpandedDetailsMap] = useState<Record<string, {
     items: LiquidationItem[];
     accountSummary: Record<string, number>;
@@ -287,6 +301,8 @@ export default function RevolvingFundsTab({
   const [formData, setFormData] = useState({
     lf_no: '',
     sheet_name: '',
+    check_voucher_id: '',
+    voucher_no: '',
     authorized_amount: '',
     custodian_name: '',
     status: 'open',
@@ -656,14 +672,17 @@ export default function RevolvingFundsTab({
   }, [initialSearch]);
 
   // Toggle inline expansion & fetch full items
-  const toggleExpand = async (lf: LiquidationForm) => {
-    const isExpanded = expandedIds.includes(lf.id);
-    if (isExpanded) {
-      setExpandedIds(prev => prev.filter(id => id !== lf.id));
-      return;
-    }
+  const hasAutoOpenedRef = React.useRef(false);
 
-    setExpandedIds(prev => [...prev, lf.id]);
+  useEffect(() => {
+    if (autoOpenCreate && mounted && isAdminOrManager && !hasAutoOpenedRef.current) {
+      hasAutoOpenedRef.current = true;
+      openCreateModal();
+    }
+  }, [autoOpenCreate, mounted, isAdminOrManager]);
+
+  const toggleExpand = async (lf: LiquidationForm) => {
+    setBreakdownLf(lf);
 
     // If not already fetched, load items
     if (!expandedDetailsMap[lf.id] || expandedDetailsMap[lf.id].items.length === 0) {
@@ -802,21 +821,60 @@ export default function RevolvingFundsTab({
     }
   };
 
-  // Print LF (Unified CV & LF Merged Print)
-  const handlePrint = (lf: LiquidationForm, e?: React.MouseEvent) => {
+  // Print LF (Simple Revolving Fund Liquidation Form Print Preview)
+  const handlePrint = async (lf: LiquidationForm, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
-    setUnifiedPrintModal({
-      isOpen: true,
-      lf
+    const cached = expandedDetailsMap[lf.id];
+    if (cached && !cached.loading && cached.items.length > 0) {
+      setPrintingLf({
+        form: lf,
+        items: cached.items,
+        accountSummary: cached.accountSummary || {},
+        categorySummary: cached.categorySummary,
+      });
+      return;
+    }
+    try {
+      const res = await api.get(`/revolving-funds/${lf.id}`);
+      if (res.data?.success && res.data?.data) {
+        const { items = [], accountSummary = {}, categorySummary = {} } = res.data.data;
+        setExpandedDetailsMap((prev) => ({
+          ...prev,
+          [lf.id]: { items, accountSummary, categorySummary, loading: false },
+        }));
+        setPrintingLf({ form: lf, items, accountSummary, categorySummary });
+        return;
+      }
+    } catch (err) {
+      console.error('Failed to load liquidation form items for print:', err);
+    }
+    setPrintingLf({
+      form: lf,
+      items: cached?.items || [],
+      accountSummary: cached?.accountSummary || {},
+      categorySummary: cached?.categorySummary,
     });
+  };
+
+  const ensureCheckVouchersLoaded = async () => {
+    if (checkVouchersList.length > 0) return;
+    try {
+      const res = await api.get('/accounts/check-vouchers', { params: { limit: 100 } });
+      setCheckVouchersList(res.data?.data || []);
+    } catch (err) {
+      console.error('Failed to load check vouchers:', err);
+    }
   };
 
   // Open Edit / Create Form
   const openCreateModal = () => {
+    ensureCheckVouchersLoaded();
     setEditingLf(null);
     setFormData({
       lf_no: '',
       sheet_name: '',
+      check_voucher_id: '',
+      voucher_no: '',
       authorized_amount: '',
       custodian_name: '',
       status: 'open',
@@ -836,6 +894,7 @@ export default function RevolvingFundsTab({
   };
 
   const openEditModal = (lf: LiquidationForm) => {
+    ensureCheckVouchersLoaded();
     setEditingLf(lf);
 
     const mapItems = (rawItems: LiquidationItem[]) =>
@@ -861,6 +920,8 @@ export default function RevolvingFundsTab({
     setFormData({
       lf_no: lf.lf_no,
       sheet_name: lf.sheet_name || '',
+      check_voucher_id: lf.check_voucher_id || '',
+      voucher_no: lf.voucher_no || '',
       authorized_amount: String(lf.authorized_amount ?? '100000'),
       custodian_name: lf.custodian_name || 'Michelle M. Pable',
       status: lf.status || 'open',
@@ -898,11 +959,12 @@ export default function RevolvingFundsTab({
 
   const handleSaveForm = async () => {
     if (!formData.lf_no.trim()) return;
+    const finalLfNo = formData.lf_no.trim();
     try {
       setSavingForm(true);
       if (editingLf) {
         await api.put(`/revolving-funds/${editingLf.id}`, {
-          lf_no: formData.lf_no.trim(),
+          lf_no: finalLfNo,
           sheet_name: formData.sheet_name.trim() || null,
           authorized_amount: parseFloat(formData.authorized_amount) || 0,
           custodian_name: formData.custodian_name.trim(),
@@ -910,6 +972,17 @@ export default function RevolvingFundsTab({
           notes: formData.notes.trim() || null,
           items: formData.items
         });
+        if (
+          formData.check_voucher_id &&
+          formData.check_voucher_id !== (editingLf.check_voucher_id || '')
+        ) {
+          await api
+            .post(`/revolving-funds/${editingLf.id}/link-voucher`, {
+              check_voucher_id: formData.check_voucher_id,
+              auto_sync_amounts: false,
+            })
+            .catch(() => {});
+        }
 
         // Refetch details for this liquidation so the breakdown accordion immediately reflects changes
         try {
@@ -931,8 +1004,10 @@ export default function RevolvingFundsTab({
         }
       } else {
         await api.post('/revolving-funds', {
-          lf_no: formData.lf_no.trim(),
+          lf_no: finalLfNo,
           sheet_name: formData.sheet_name.trim() || null,
+          check_voucher_id: formData.check_voucher_id || null,
+          voucher_no: formData.voucher_no || null,
           authorized_amount: parseFloat(formData.authorized_amount) || 0,
           custodian_name: formData.custodian_name.trim(),
           notes: formData.notes.trim() || null,
@@ -949,6 +1024,39 @@ export default function RevolvingFundsTab({
     }
   };
 
+  const filteredLiquidations = useMemo(() => {
+    if (rfTypeFilter === 'all') return liquidations;
+    const typeObj = REVOLVING_FUND_TYPES.find((t) => t.name === rfTypeFilter);
+    const isGoodAppsFilter = rfTypeFilter === 'Revolving Fund - Petty Cash (GoodApps)';
+    const isRegularPettyFilter = rfTypeFilter === 'Revolving Fund - Petty Cash';
+    return liquidations.filter((lf) => {
+      const sName = String(lf.sheet_name || '').trim().toLowerCase();
+      if (!sName) return false;
+      if (sName === rfTypeFilter.toLowerCase()) return true;
+      if (isRegularPettyFilter && sName.includes('goodapps')) return false;
+      if (isGoodAppsFilter) return sName.includes('goodapps');
+      return typeObj ? sName.includes(typeObj.shortName.toLowerCase()) : false;
+    });
+  }, [liquidations, rfTypeFilter]);
+
+  const activeSummary = useMemo(() => {
+    if (rfTypeFilter === 'all') return summary;
+    const total_forms = filteredLiquidations.length;
+    const total_authorized = filteredLiquidations.reduce(
+      (s, lf) => s + (parseFloat(String(lf.authorized_amount || 0)) || 0),
+      0
+    );
+    const total_liquidated = filteredLiquidations.reduce(
+      (s, lf) => s + (parseFloat(String(lf.total_liquidated || 0)) || 0),
+      0
+    );
+    return {
+      total_forms,
+      total_authorized,
+      total_liquidated,
+      total_balance: total_authorized - total_liquidated,
+    };
+  }, [rfTypeFilter, summary, filteredLiquidations]);
 
   return (
     <div className="space-y-6">
@@ -964,7 +1072,7 @@ export default function RevolvingFundsTab({
             </div>
           </div>
           <div className="text-2xl font-bold font-headline text-on-surface dark:text-white mt-2">
-            {summary.total_forms}
+            {activeSummary.total_forms}
           </div>
           <div className="text-xs text-neutral-500 mt-1">
             Registered RF Forms
@@ -981,7 +1089,7 @@ export default function RevolvingFundsTab({
             </div>
           </div>
           <div className="text-2xl font-bold font-headline text-on-surface dark:text-white mt-2">
-            ₱{summary.total_authorized.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ₱{activeSummary.total_authorized.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-xs text-neutral-500 mt-1">
             Revolving fund allocation
@@ -998,7 +1106,7 @@ export default function RevolvingFundsTab({
             </div>
           </div>
           <div className="text-2xl font-bold font-headline text-emerald-600 dark:text-emerald-400 mt-2">
-            ₱{summary.total_liquidated.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ₱{activeSummary.total_liquidated.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-xs text-neutral-500 mt-1">
             Vouched expenses liquidated
@@ -1015,7 +1123,7 @@ export default function RevolvingFundsTab({
             </div>
           </div>
           <div className="text-2xl font-bold font-headline text-amber-600 dark:text-amber-400 mt-2">
-            ₱{summary.total_balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            ₱{activeSummary.total_balance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
           </div>
           <div className="text-xs text-neutral-500 mt-1">
             Remaining unreplenished
@@ -1090,14 +1198,6 @@ export default function RevolvingFundsTab({
 
         {/* Action Buttons */}
         <div className="flex items-center gap-2.5 w-full lg:w-auto justify-end flex-wrap">
-          <Link
-            href="/dashboard/import?mode=revolving_funds"
-            className="inline-flex items-center gap-1.5 px-4 py-2 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 border border-emerald-300 dark:border-emerald-800/60 text-emerald-800 dark:text-emerald-300 text-xs font-bold rounded-full transition-all active:scale-95 cursor-pointer shadow-xs"
-          >
-            <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>Import Liquidation (.xlsx)</span>
-          </Link>
-
           {isAdminOrManager && (
             <button
               type="button"
@@ -1109,6 +1209,38 @@ export default function RevolvingFundsTab({
             </button>
           )}
         </div>
+      </div>
+
+      {/* Revolving Fund Type Filter Pills */}
+      <div className="flex items-center gap-1.5 flex-wrap">
+        <button
+          type="button"
+          onClick={() => setRfTypeFilter('all')}
+          className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+            rfTypeFilter === 'all'
+              ? 'bg-[#064e3b] text-white shadow-xs'
+              : 'bg-white dark:bg-surface-container-low border border-outline-variant/60 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+          }`}
+        >
+          All Types
+        </button>
+        {REVOLVING_FUND_TYPES.map((t) => {
+          const active = rfTypeFilter === t.name;
+          return (
+            <button
+              key={t.name}
+              type="button"
+              onClick={() => setRfTypeFilter(t.name)}
+              className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all cursor-pointer ${
+                active
+                  ? 'bg-[#064e3b] text-white shadow-xs'
+                  : 'bg-white dark:bg-surface-container-low border border-outline-variant/60 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+              }`}
+            >
+              {t.shortName} (₱{t.defaultAmount.toLocaleString()})
+            </button>
+          );
+        })}
       </div>
 
       {/* Main Table */}
@@ -1175,9 +1307,8 @@ export default function RevolvingFundsTab({
                 </tr>
               </thead>
               <tbody className="divide-y divide-outline-variant/35 font-body text-xs text-on-surface dark:text-white/95">
-                {liquidations.map(lf => {
-                  const isExpanded = expandedIds.includes(lf.id);
-                  const details = expandedDetailsMap[lf.id];
+                {filteredLiquidations.map(lf => {
+                  const isExpanded = breakdownLf?.id === lf.id;
                   const authAmt = parseFloat(String(lf.authorized_amount || 0));
                   const liqAmt = parseFloat(String(lf.total_liquidated || 0));
                   const balAmt = authAmt - liqAmt;
@@ -1295,10 +1426,10 @@ export default function RevolvingFundsTab({
                               type="button"
                               onClick={() => toggleExpand(lf)}
                               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-bold text-emerald-700 hover:text-emerald-800 dark:text-emerald-400 dark:hover:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/60 border border-emerald-200 dark:border-emerald-900/60 rounded-xl transition-all shadow-2xs cursor-pointer"
-                              title="Toggle item breakdown"
+                              title="View item breakdown"
                             >
                               <Receipt className="w-3.5 h-3.5" />
-                              <span>{isExpanded ? 'Hide' : 'Breakdown'}</span>
+                              <span>Breakdown</span>
                             </button>
 
                             <button
@@ -1341,276 +1472,6 @@ export default function RevolvingFundsTab({
                           </div>
                         </td>
                       </tr>
-
-                      {/* INLINE EXPANDED BREAKDOWN ACCORDION */}
-                      {isExpanded && (
-                        <tr className="bg-neutral-50/95 dark:bg-neutral-900/90 border-b border-outline-variant/35 animate-fadeIn">
-                          <td colSpan={8} className="px-4 sm:px-6 py-4">
-                            <div className="bg-white dark:bg-surface-container-low border border-outline-variant/50 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
-                              {/* Header info */}
-                              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-outline-variant/30 pb-3">
-                                <div className="flex items-center gap-3">
-                                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
-                                    <Receipt className="w-4 h-4" />
-                                  </div>
-                                  <div>
-                                    <h5 className="font-headline font-bold text-sm text-on-surface dark:text-white flex items-center gap-2">
-                                      Liquidation Items Breakdown
-                                      <span className="font-mono text-emerald-600 dark:text-emerald-400">
-                                        ({lf.lf_no})
-                                      </span>
-                                    </h5>
-                                    <p className="text-[11px] text-neutral-500 font-medium mt-0.5">
-                                      Custodian: <strong>{lf.custodian_name || 'Michelle M. Pable'}</strong>
-                                      {lf.voucher_no && ` • Linked to Check Voucher: #${lf.voucher_no}`}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                <div className="flex items-center gap-2">
-                                  {isAdminOrManager && (
-                                    <button
-                                      type="button"
-                                      disabled={loadingEditId === lf.id}
-                                      onClick={() => openEditModal(lf)}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-700 hover:text-neutral-900 dark:text-neutral-200 dark:hover:text-white bg-white hover:bg-neutral-100 dark:bg-neutral-800 dark:hover:bg-neutral-700 border border-neutral-300 dark:border-neutral-700 rounded-xl transition-all cursor-pointer shadow-xs"
-                                      title="Edit this Liquidation Form and its Vouchers"
-                                    >
-                                      {loadingEditId === lf.id ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
-                                      ) : (
-                                        <Edit3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                      )}
-                                      <span>Edit Form</span>
-                                    </button>
-                                  )}
-                                  {(lf.check_voucher_id || lf.voucher_no) && (
-                                    <button
-                                      type="button"
-                                      disabled={syncingVoucherId === lf.id}
-                                      onClick={e => handleSyncVoucherAmounts(lf, e)}
-                                      title={`Auto-sync category debit & bank credit rows totaling ₱${Number(lf.total_liquidated || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} into CV #${lf.voucher_no || ''}`}
-                                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-800 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 rounded-xl transition-all shadow-xs"
-                                    >
-                                      {syncingVoucherId === lf.id ? (
-                                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
-                                      ) : (
-                                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                                      )}
-                                      <span>{syncingVoucherId === lf.id ? 'Syncing...' : `Sync Amounts to CV #${lf.voucher_no}`}</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={e => handlePrint(lf, e)}
-                                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-700 hover:text-neutral-800 dark:text-neutral-300 bg-neutral-50 hover:bg-neutral-100 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-xl transition-all"
-                                  >
-                                    <Printer className="w-3.5 h-3.5" />
-                                    <span>Print Form</span>
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* Sync Success Message Banner */}
-                              {syncSuccessMsg && syncSuccessMsg.id === lf.id && (
-                                <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-200 rounded-xl text-xs font-medium flex items-center gap-2 animate-fadeIn">
-                                  <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                  <span>{syncSuccessMsg.text}</span>
-                                </div>
-                              )}
-
-                              {/* Clean Structured Category Expense Grid */}
-                              {details && (() => {
-                                const totalExpense = parseFloat(String(lf.total_liquidated || 0)) || 1;
-                                const catSummary: Record<string, number> = (details.categorySummary && Object.keys(details.categorySummary).length > 0)
-                                  ? details.categorySummary
-                                  : (details.items || []).reduce((acc, it) => {
-                                      if (!it.is_cancelled && Number(it.amount) > 0) {
-                                        const cat = (it.category || 'Operation').trim();
-                                        acc[cat] = (acc[cat] || 0) + Number(it.amount);
-                                      }
-                                      return acc;
-                                    }, {} as Record<string, number>);
-
-                                const filteredSortedCategories = Object.entries(catSummary)
-                                  .filter(([cat, amt]) => Number(amt) > 0)
-                                  .sort((a, b) => Number(b[1]) - Number(a[1]));
-
-                                if (filteredSortedCategories.length === 0) return null;
-
-                                const isShowAll = Boolean(expandedAccountPills[lf.id]);
-                                const displayCategories = isShowAll ? filteredSortedCategories : filteredSortedCategories.slice(0, 8);
-                                const remainingCount = filteredSortedCategories.length - 8;
-
-                                return (
-                                  <div className="bg-neutral-50/80 dark:bg-neutral-900/60 p-4 rounded-2xl border border-outline-variant/40 space-y-3">
-                                    <div className="flex items-center justify-between">
-                                      <div className="flex items-center gap-2">
-                                        <PieChart className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-                                        <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 font-headline">
-                                          Expense Breakdown by Category
-                                        </span>
-                                        <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
-                                          {filteredSortedCategories.length} {filteredSortedCategories.length === 1 ? 'Category' : 'Categories'}
-                                        </span>
-                                      </div>
-
-                                      {filteredSortedCategories.length > 8 && (
-                                        <button
-                                          type="button"
-                                          onClick={() => setExpandedAccountPills(prev => ({ ...prev, [lf.id]: !prev[lf.id] }))}
-                                          className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 flex items-center gap-1 cursor-pointer transition-colors"
-                                        >
-                                          {isShowAll ? (
-                                            <>Show Top 8 <ChevronUp className="w-3.5 h-3.5" /></>
-                                          ) : (
-                                            <>View All {filteredSortedCategories.length} Categories (+{remainingCount}) <ChevronDown className="w-3.5 h-3.5" /></>
-                                          )}
-                                        </button>
-                                      )}
-                                    </div>
-
-                                    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                                      {displayCategories.map(([category, amt]) => {
-                                        const numAmt = Number(amt);
-                                        const percent = Math.min(100, Math.round((numAmt / totalExpense) * 1000) / 10);
-
-                                        return (
-                                          <div
-                                            key={category}
-                                            className="p-2.5 rounded-xl bg-white dark:bg-surface-container-low border border-outline-variant/50 shadow-2xs hover:border-emerald-500/40 transition-all flex flex-col justify-between space-y-1.5"
-                                          >
-                                            <div className="flex items-start justify-between gap-1">
-                                              <span
-                                                className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 truncate"
-                                                title={category}
-                                              >
-                                                {category}
-                                              </span>
-                                              <span className="text-[10px] font-mono font-bold text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
-                                                {percent}%
-                                              </span>
-                                            </div>
-
-                                            <div>
-                                              <div className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400">
-                                                ₱{numAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                                              </div>
-                                              <div className="w-full bg-neutral-100 dark:bg-neutral-800 h-1.5 rounded-full overflow-hidden mt-1.5">
-                                                <div
-                                                  className="bg-emerald-500 dark:bg-emerald-400 h-full rounded-full transition-all duration-300"
-                                                  style={{ width: `${Math.max(4, percent)}%` }}
-                                                />
-                                              </div>
-                                            </div>
-                                          </div>
-                                        );
-                                      })}
-                                    </div>
-                                  </div>
-                                );
-                              })()}
-
-                              {/* Items Table */}
-                              {details?.loading ? (
-                                <div className="p-6 text-center text-xs text-neutral-500 flex items-center justify-center gap-2">
-                                  <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                                  <span>Loading voucher items...</span>
-                                </div>
-                              ) : (!details || details.items.length === 0) ? (
-                                <div className="p-6 text-center text-xs text-neutral-400 italic">
-                                  No line items recorded for this liquidation form.
-                                </div>
-                              ) : (
-                                <div className="overflow-x-auto rounded-xl border border-outline-variant/40">
-                                  <table className="w-full text-left text-xs">
-                                    <thead className="bg-neutral-100/90 dark:bg-neutral-800/90 border-b border-outline-variant/40 text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
-                                      <tr>
-                                        <th className="px-3 py-2.5">Date</th>
-                                        <th className="px-3 py-2.5">Description / Voucher #</th>
-                                        <th className="px-4 py-2.5 text-right">Amount</th>
-                                        <th className="px-3 py-2.5">Account</th>
-                                        <th className="px-3 py-2.5">Category</th>
-                                        <th className="px-4 py-2.5">Remarks / Details</th>
-                                        {isAdminOrManager && <th className="px-3 py-2.5 text-center w-14">Action</th>}
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-outline-variant/20 font-body">
-                                      {details.items.map((item, idx) => (
-                                        <tr
-                                          key={item.id || idx}
-                                          className={`hover:bg-neutral-50 dark:hover:bg-neutral-800/30 ${
-                                            item.is_cancelled ? 'opacity-50 line-through text-neutral-400' : ''
-                                          }`}
-                                        >
-                                          <td className="px-3 py-2 whitespace-nowrap font-mono text-[11px]">
-                                            {item.item_date_raw || (item.item_date ? new Date(item.item_date).toLocaleDateString() : '—')}
-                                          </td>
-                                          <td className="px-3 py-2 font-semibold">
-                                            {(!item.particulars || /^item\s*#\d+$/i.test(item.particulars.trim())) ? (
-                                              <span className="text-neutral-400 font-normal italic">—</span>
-                                            ) : (
-                                              item.particulars
-                                            )}
-                                            {item.is_cancelled && (
-                                              <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-bold bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300 no-underline">
-                                                CANCELLED
-                                              </span>
-                                            )}
-                                          </td>
-                                          <td className="px-4 py-2 font-mono font-bold text-right whitespace-nowrap">
-                                            {item.amount > 0 ? (
-                                              `₱${Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
-                                            ) : (
-                                              '—'
-                                            )}
-                                          </td>
-                                          <td className="px-3 py-2 font-medium text-neutral-700 dark:text-neutral-300">
-                                            {item.account_name || '—'}
-                                          </td>
-                                          <td className="px-3 py-2">
-                                            {item.category ? (
-                                              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
-                                                {item.category}
-                                              </span>
-                                            ) : '—'}
-                                          </td>
-                                          <td className="px-4 py-2 text-neutral-600 dark:text-neutral-400">
-                                            {item.remarks || '—'}
-                                          </td>
-                                          {isAdminOrManager && (
-                                            <td className="px-3 py-2 text-center whitespace-nowrap">
-                                              <button
-                                                type="button"
-                                                onClick={() => openEditModal(lf)}
-                                                className="p-1 rounded-lg text-neutral-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all cursor-pointer"
-                                                title="Edit in Liquidation Form"
-                                              >
-                                                <Edit3 className="w-3.5 h-3.5" />
-                                              </button>
-                                            </td>
-                                          )}
-                                        </tr>
-                                      ))}
-                                    </tbody>
-                                    <tfoot className="bg-neutral-100/60 dark:bg-neutral-800/60 font-bold border-t border-outline-variant/40">
-                                      <tr>
-                                        <td colSpan={2} className="px-3 py-2.5 text-right uppercase text-[11px]">
-                                          Total Liquidated:
-                                        </td>
-                                        <td className="px-4 py-2.5 font-mono text-right text-emerald-700 dark:text-emerald-400 text-sm">
-                                          ₱{Number(lf.total_liquidated).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                                        </td>
-                                        <td colSpan={3 + (isAdminOrManager ? 1 : 0)}></td>
-                                      </tr>
-                                    </tfoot>
-                                  </table>
-                                </div>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )}
                     </React.Fragment>
                   );
                 })}
@@ -1865,26 +1726,85 @@ export default function RevolvingFundsTab({
             {/* Form body */}
             <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-5">
 
-              {/* Header Meta — LF info */}
-              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+              {/* Header Meta — RF info */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">LF Number *</label>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">RF Number *</label>
                   <input
                     type="text"
                     value={formData.lf_no}
                     onChange={e => setFormData(prev => ({ ...prev, lf_no: e.target.value }))}
-                    placeholder="e.g. LF-49"
+                    placeholder="e.g. RF-49"
                     className="w-full px-3 py-2 text-xs font-mono font-bold bg-white dark:bg-neutral-800 border border-outline-variant/60 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
                   />
                 </div>
                 <div>
-                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Sheet / Tab Ref</label>
-                  <input
-                    type="text"
-                    value={formData.sheet_name}
-                    onChange={e => setFormData(prev => ({ ...prev, sheet_name: e.target.value }))}
-                    placeholder="e.g. RF-49"
-                    className="w-full px-3 py-2 text-xs font-mono bg-white dark:bg-neutral-800 border border-outline-variant/60 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none"
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Revolving Fund Type</label>
+                  <AnimatedSelect
+                    value={
+                      REVOLVING_FUND_TYPES.some((t) => t.name === formData.sheet_name)
+                        ? formData.sheet_name
+                        : ''
+                    }
+                    onChange={(val) => {
+                      const chosen = REVOLVING_FUND_TYPES.find((t) => t.name === val);
+                      if (chosen) {
+                        setFormData((prev) => ({
+                          ...prev,
+                          sheet_name: chosen.name,
+                          authorized_amount: String(chosen.defaultAmount),
+                        }));
+                      } else if (val === '') {
+                        setFormData((prev) => ({
+                          ...prev,
+                          sheet_name: '',
+                        }));
+                      }
+                    }}
+                    placeholder="Custom / Sheet Ref..."
+                    className="!py-2 !bg-white dark:!bg-neutral-800 !font-semibold"
+                    menuClassName="z-50 min-w-[240px]"
+                    options={[
+                      { value: '', label: 'Custom / Sheet Ref...' },
+                      ...REVOLVING_FUND_TYPES.map((t) => ({
+                        value: t.name,
+                        label: `${t.shortName} (₱${t.defaultAmount.toLocaleString()})`,
+                      })),
+                    ]}
+                  />
+                </div>
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500">Check Voucher Ref</label>
+                    <Link
+                      href="/dashboard/general-journal?tab=revolving_fund_replenishment"
+                      className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 hover:underline"
+                    >
+                      Revolving CVs →
+                    </Link>
+                  </div>
+                  <AnimatedSelect
+                    value={formData.check_voucher_id || ''}
+                    onChange={(val) => {
+                      const cv = checkVouchersList.find((c) => String(c.id) === val);
+                      setFormData((prev) => ({
+                        ...prev,
+                        check_voucher_id: val,
+                        voucher_no: cv ? String(cv.voucher_no || '') : '',
+                      }));
+                    }}
+                    placeholder="Link Check Voucher (optional)..."
+                    searchable
+                    searchPlaceholder="Search CV #, payee, or particulars..."
+                    className="!py-2 !bg-white dark:!bg-neutral-800 !font-semibold"
+                    menuClassName="z-50 min-w-[260px]"
+                    options={[
+                      { value: '', label: 'None (Not linked yet)' },
+                      ...checkVouchersList.map((cv) => ({
+                        value: String(cv.id),
+                        label: `CV #${cv.voucher_no} — ${cv.payee || cv.particulars || 'Revolving Fund'}`,
+                      })),
+                    ]}
                   />
                 </div>
                 <div>
@@ -1909,15 +1829,17 @@ export default function RevolvingFundsTab({
                 </div>
                 <div>
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">Status</label>
-                  <select
+                  <AnimatedSelect
                     value={formData.status}
-                    onChange={e => setFormData(prev => ({ ...prev, status: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-semibold bg-white dark:bg-neutral-800 border border-outline-variant/60 rounded-xl focus:ring-2 focus:ring-emerald-500 outline-none cursor-pointer"
-                  >
-                    <option value="open">Open</option>
-                    <option value="replenished">Replenished</option>
-                    <option value="closed">Closed</option>
-                  </select>
+                    onChange={(val) => setFormData((prev) => ({ ...prev, status: val }))}
+                    className="!py-2 !bg-white dark:!bg-neutral-800 !font-semibold"
+                    menuClassName="z-50"
+                    options={[
+                      { value: 'open', label: 'Open' },
+                      { value: 'replenished', label: 'Replenished' },
+                      { value: 'closed', label: 'Closed' },
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -1944,9 +1866,9 @@ export default function RevolvingFundsTab({
                     <table className="w-full text-xs min-w-[860px]">
                       <thead className="sticky top-0 z-10">
                         <tr className="bg-neutral-100 dark:bg-neutral-800 border-b border-outline-variant/40 text-neutral-600 dark:text-neutral-300 font-bold uppercase tracking-wide text-[10px]">
-                          <th className="px-3 py-2.5 text-left w-44">Description / Voucher #</th>
                           <th className="px-3 py-2.5 text-left w-32">Date</th>
                           <th className="px-3 py-2.5 text-right w-28">Amount (₱)</th>
+                          <th className="px-3 py-2.5 text-left w-40">Agency / Supplier</th>
                           <th className="px-3 py-2.5 text-left">Account</th>
                           <th className="px-3 py-2.5 text-left w-32">Category</th>
                           <th className="px-3 py-2.5 text-left">Remarks / Details</th>
@@ -1968,51 +1890,6 @@ export default function RevolvingFundsTab({
                               : 'hover:bg-emerald-50/20 dark:hover:bg-emerald-950/10'
                             }`}
                           >
-                            {/* Particulars / Voucher # (now 1st column) */}
-                            <td className="px-2 py-1">
-                              <div className="relative flex items-center">
-                                <input
-                                  type="text"
-                                  value={(!item.particulars || /^item\s*#\d+$/i.test(item.particulars.trim())) ? '' : item.particulars}
-                                  onChange={e => {
-                                    const updated = [...formData.items];
-                                    updated[idx] = { ...updated[idx], particulars: e.target.value };
-                                    setFormData(prev => ({ ...prev, items: updated }));
-                                  }}
-                                  disabled={item.is_cancelled}
-                                  placeholder={
-                                    idx > 0 && formData.items[idx - 1]?.particulars && !/^item\s*#\d+$/i.test(formData.items[idx - 1]?.particulars.trim())
-                                      ? `e.g. ${formData.items[idx - 1].particulars}`
-                                      : 'RF Voucher'
-                                  }
-                                  className="w-full px-2 py-1 pr-14 text-[11px] font-mono bg-white dark:bg-neutral-800 border border-outline-variant/40 rounded-lg focus:ring-1 focus:ring-emerald-500 outline-none disabled:opacity-50"
-                                />
-                                {(!item.particulars || /^item\s*#\d+$/i.test(item.particulars.trim())) &&
-                                  idx > 0 &&
-                                  formData.items[idx - 1]?.particulars &&
-                                  !/^item\s*#\d+$/i.test(formData.items[idx - 1]?.particulars.trim()) && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        const prevVoucher = formData.items[idx - 1].particulars;
-                                        const prevDate = formData.items[idx - 1].item_date_raw || (formData.items[idx - 1].item_date ? String(formData.items[idx - 1].item_date).split('T')[0] : '');
-                                        const updated = [...formData.items];
-                                        updated[idx] = {
-                                          ...updated[idx],
-                                          particulars: prevVoucher,
-                                          item_date_raw: updated[idx].item_date_raw || prevDate
-                                        };
-                                        setFormData(prev => ({ ...prev, items: updated }));
-                                      }}
-                                      className="absolute right-1 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/70 hover:bg-emerald-100 rounded border border-emerald-300 dark:border-emerald-800 transition-all cursor-pointer shadow-2xs whitespace-nowrap"
-                                      title={`Copy "${formData.items[idx - 1].particulars}" to this row`}
-                                    >
-                                      ↳ Same #{formData.items[idx - 1].particulars.replace(/^(?:RF\s*Voucher|Voucher)\s*/i, '')}
-                                    </button>
-                                  )}
-                              </div>
-                            </td>
-
                             {/* Date */}
                             <td className="px-2 py-1">
                               <input
@@ -2042,6 +1919,22 @@ export default function RevolvingFundsTab({
                                 disabled={item.is_cancelled}
                                 placeholder="0.00"
                                 className="w-full px-2 py-1 text-[11px] text-right font-mono font-bold bg-white dark:bg-neutral-800 border border-outline-variant/40 rounded-lg focus:ring-1 focus:ring-emerald-500 outline-none disabled:opacity-50"
+                              />
+                            </td>
+
+                            {/* Agency / Supplier */}
+                            <td className="px-2 py-1">
+                              <input
+                                type="text"
+                                value={item.recipient || ''}
+                                onChange={e => {
+                                  const updated = [...formData.items];
+                                  updated[idx] = { ...updated[idx], recipient: e.target.value };
+                                  setFormData(prev => ({ ...prev, items: updated }));
+                                }}
+                                disabled={item.is_cancelled}
+                                placeholder="Agency / Supplier..."
+                                className="w-full px-2 py-1 text-[11px] bg-white dark:bg-neutral-800 border border-outline-variant/40 rounded-lg focus:ring-1 focus:ring-emerald-500 outline-none disabled:opacity-50"
                               />
                             </td>
 
@@ -2372,20 +2265,6 @@ export default function RevolvingFundsTab({
                       <Plus className="w-3.5 h-3.5" />
                       Add Next Voucher
                     </button>
-
-                    {formData.items.length > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => handleAddLineToSameVoucher()}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-neutral-700 dark:text-neutral-200 bg-white dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700 border border-outline-variant/60 rounded-xl transition-all cursor-pointer shadow-2xs"
-                        title="Add another line / breakdown to the same voucher"
-                      >
-                        <Layers className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                        <span>
-                          Add Line to Same Voucher {formData.items[formData.items.length - 1]?.particulars ? `(${formData.items[formData.items.length - 1].particulars})` : ''}
-                        </span>
-                      </button>
-                    )}
                   </div>
 
                   {formData.items.some((it, i) => (!it.particulars || /^item\s*#\d+$/i.test(it.particulars.trim())) && i > 0 && Boolean(formData.items[i - 1]?.particulars && !/^item\s*#\d+$/i.test(formData.items[i - 1]?.particulars.trim()))) && (
@@ -2411,7 +2290,7 @@ export default function RevolvingFundsTab({
               <div className="flex items-center gap-2.5">
                 <button
                   type="button"
-                  disabled={savingForm}
+                  disabled={savingForm || !formData.lf_no.trim()}
                   onClick={() => setIsFormModalOpen(false)}
                   className="px-4 py-2 text-xs font-semibold rounded-full border border-outline-variant text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-all cursor-pointer disabled:opacity-50"
                 >
@@ -2475,26 +2354,72 @@ export default function RevolvingFundsTab({
       {/* PRINT VIEW: LIQUIDATION FORM (CO-OP OFFICIAL FORMAT) */}
       {printingLf && typeof document !== 'undefined' && createPortal(
         <div
-          id="coop-printable-lf-sheet"
-          className="hidden print:block text-black bg-white"
-          style={{
-            fontFamily: 'Arial, sans-serif',
-            color: '#111827',
-            backgroundColor: '#ffffff',
-            boxSizing: 'border-box',
-            width: '100%',
-            padding: '14mm 24mm 20mm 24mm'
-          }}
+          id="coop-printable-lf-wrapper"
+          onClick={() => setPrintingLf(null)}
+          className="fixed inset-0 z-[165] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 print:static print:block print:bg-white print:p-0 animate-modal-backdrop"
         >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-4xl max-h-[92vh] shadow-2xl overflow-hidden flex flex-col print:max-w-none print:max-h-none print:border-0 print:rounded-none print:shadow-none print:block animate-modal-pop"
+          >
+            {/* Preview Modal Header (hidden when printing) */}
+            <div className="px-6 py-4 border-b border-outline-variant/40 flex items-center justify-between gap-3 bg-surface-container-low dark:bg-surface-container-high/40 print:hidden">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 flex items-center justify-center">
+                  <Printer className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-headline text-sm font-bold text-on-surface dark:text-white">
+                    Revolving Fund Liquidation Form — {printingLf.form.lf_no}
+                  </h3>
+                  <p className="text-[11px] text-neutral-500">
+                    Simple official liquidation format ready to print and sign
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPrintingLf(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-outline-variant/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-xs font-bold text-on-surface dark:text-white cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#064e3b] hover:bg-emerald-800 text-white text-xs font-bold shadow-xs cursor-pointer"
+                >
+                  <Printer className="w-3.5 h-3.5" />
+                  <span>Print Form</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Preview Body */}
+            <div className="overflow-y-auto flex-1 p-4 sm:p-6 bg-neutral-100/70 dark:bg-neutral-900/60 print:p-0 print:bg-white print:overflow-visible">
+              <div
+                id="coop-printable-lf-sheet"
+                className="text-black bg-white rounded-2xl shadow-sm border border-neutral-200 mx-auto print:rounded-none print:shadow-none print:border-0"
+                style={{
+                  fontFamily: 'Arial, sans-serif',
+                  color: '#111827',
+                  backgroundColor: '#ffffff',
+                  boxSizing: 'border-box',
+                  width: '100%',
+                  padding: '20px 24px'
+                }}
+              >
           <style dangerouslySetInnerHTML={{ __html: `
             @media print {
               @page {
                 size: portrait;
                 margin: 6mm 10mm;
               }
-              body > *:not(#coop-printable-lf-sheet) {
+              body > *:not(#coop-printable-lf-wrapper) {
                 display: none !important;
               }
+              #coop-printable-lf-wrapper,
               #coop-printable-lf-sheet {
                 display: block !important;
                 position: static !important;
@@ -2541,231 +2466,449 @@ export default function RevolvingFundsTab({
               width: '100%'
             }}
           >
-            {/* Official Brand Header */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: '2px solid #064e3b', paddingBottom: '8px', marginBottom: '8px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <img src="/Coop.jpeg" alt="UC-METC MPC Logo" style={{ width: '42px', height: '42px', borderRadius: '50%', objectFit: 'cover', display: 'block' }} />
-              <div>
-                <h2 style={{ fontSize: '13.5px', fontWeight: 'bold', textTransform: 'uppercase', letterSpacing: '0.04em', color: '#064e3b', margin: 0 }}>
-                  University of Cebu - METC Multipurpose Cooperative (UC-METC MPC)
-                </h2>
-                <p style={{ fontSize: '9.5px', color: '#4b5563', margin: '2px 0 0 0' }}>
-                  UC-METC Campus, Alumnos, Mambaling, Cebu City • Tel: (032) 410-8811 local 5155
-                </p>
-                <p style={{ fontSize: '8.5px', color: '#6b7280', margin: '1px 0 0 0' }}>
-                  Email: ucmetcmpc@gmail.com • CDA Reg. No. 9520-1070000000029729
-                </p>
-              </div>
-            </div>
-            <div style={{ textAlign: 'right' }}>
-              <h1 style={{ fontSize: '15px', fontWeight: '900', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#111827', margin: 0 }}>
-                Liquidation Form
-              </h1>
-              <div style={{ fontSize: '14px', fontFamily: 'monospace', fontWeight: 'bold', color: '#b91c1c', marginTop: '2px' }}>
-                {printingLf.form.lf_no}
-              </div>
-            </div>
-          </div>
-
-          {/* Metadata Banner */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px', padding: '6px 10px', backgroundColor: '#f9fafb', border: '1px solid #e5e7eb', borderRadius: '6px', marginBottom: '8px', fontSize: '10.5px' }}>
-            <div>
-              <span style={{ fontSize: '8.5px', textTransform: 'uppercase', fontWeight: 'bold', color: '#6b7280', display: 'block' }}>Custodian</span>
-              <strong style={{ fontSize: '11px', color: '#111827' }}>{printingLf.form.custodian_name || 'Michelle M. Pable'}</strong>
-            </div>
-            <div>
-              <span style={{ fontSize: '8.5px', textTransform: 'uppercase', fontWeight: 'bold', color: '#6b7280', display: 'block' }}>Sheet / Reference</span>
-              <strong style={{ fontSize: '11px', color: '#111827' }}>{printingLf.form.sheet_name || '—'}</strong>
-            </div>
-            <div>
-              <span style={{ fontSize: '8.5px', textTransform: 'uppercase', fontWeight: 'bold', color: '#6b7280', display: 'block' }}>Linked Check Voucher</span>
-              <strong style={{ fontSize: '11px', color: '#064e3b' }}>
-                {printingLf.form.voucher_no || printingLf.form.cv_voucher_no ? `CV #${printingLf.form.voucher_no || printingLf.form.cv_voucher_no}` : 'Unlinked'}
-              </strong>
-            </div>
-            <div>
-              <span style={{ fontSize: '8.5px', textTransform: 'uppercase', fontWeight: 'bold', color: '#6b7280', display: 'block' }}>Status</span>
-              <strong style={{ fontSize: '11px', color: printingLf.form.status === 'replenished' ? '#059669' : '#d97706', textTransform: 'uppercase' }}>
-                {printingLf.form.status || 'OPEN'}
-              </strong>
-            </div>
-          </div>
-
-          {/* Table */}
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '9.5px', marginBottom: '8px' }}>
-            <thead>
-              <tr style={{ backgroundColor: '#f3f4f6', borderTop: '1.5px solid #111827', borderBottom: '1.5px solid #111827' }}>
-                <th style={{ padding: '4px 6px', textAlign: 'left', width: '140px', borderRight: '1px solid #d1d5db' }}>Description / Voucher #</th>
-                <th style={{ padding: '4px 6px', textAlign: 'left', width: '85px', borderRight: '1px solid #d1d5db' }}>Date</th>
-                <th style={{ padding: '4px 6px', textAlign: 'right', width: '95px', borderRight: '1px solid #d1d5db' }}>Amount (₱)</th>
-                <th style={{ padding: '4px 6px', textAlign: 'left', borderRight: '1px solid #d1d5db' }}>Account</th>
-                <th style={{ padding: '4px 6px', textAlign: 'center', width: '85px', borderRight: '1px solid #d1d5db' }}>Category</th>
-                <th style={{ padding: '4px 6px', textAlign: 'left' }}>Remarks / Details</th>
-              </tr>
-            </thead>
-            <tbody>
-              {printingLf.items.map((item, idx) => (
-                <tr
-                  key={idx}
-                  style={{
-                    borderBottom: '1px solid #e5e7eb',
-                    textDecoration: item.is_cancelled ? 'line-through' : 'none',
-                    color: item.is_cancelled ? '#9ca3af' : 'inherit'
-                  }}
-                >
-                  <td style={{ padding: '3px 6px', borderRight: '1px solid #e5e7eb', fontWeight: item.is_cancelled ? 'normal' : '600' }}>
-                    {(!item.particulars || /^item\s*#\d+$/i.test(item.particulars.trim())) ? '—' : item.particulars}
-                    {item.is_cancelled && ' (CANCELLED)'}
-                  </td>
-                  <td style={{ padding: '3px 6px', borderRight: '1px solid #e5e7eb', fontFamily: 'monospace' }}>
-                    {item.item_date_raw ? String(item.item_date_raw).split('T')[0] : (item.item_date ? new Date(item.item_date).toLocaleDateString() : '—')}
-                  </td>
-                  <td style={{ padding: '3px 6px', textAlign: 'right', borderRight: '1px solid #e5e7eb', fontFamily: 'monospace', fontWeight: 'bold' }}>
-                    {item.amount > 0 ? Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 }) : '0.00'}
-                  </td>
-                  <td style={{ padding: '3px 6px', borderRight: '1px solid #e5e7eb' }}>
-                    {item.account_name}
-                  </td>
-                  <td style={{ padding: '3px 6px', textAlign: 'center', borderRight: '1px solid #e5e7eb' }}>
-                    <span style={{ fontSize: '8px', padding: '1px 4px', borderRadius: '3px', backgroundColor: '#f3f4f6', fontWeight: 'bold' }}>
-                      {item.category || 'Operation'}
-                    </span>
-                  </td>
-                  <td style={{ padding: '3px 6px', color: '#4b5563' }}>
-                    {item.remarks || '—'}
-                  </td>
-                </tr>
-              ))}
-              {/* Total Amount Liquidated Row - only rendered at the end of the table on the final page */}
-              <tr style={{ borderTop: '2px solid #111827', backgroundColor: '#f9fafb', fontWeight: 'bold' }}>
-                <td colSpan={2} style={{ padding: '5px 6px', textAlign: 'right', textTransform: 'uppercase', fontSize: '9.5px', letterSpacing: '0.04em' }}>
-                  Total Amount Liquidated:
-                </td>
-                <td style={{ padding: '5px 6px', textAlign: 'right', fontFamily: 'monospace', fontSize: '11px', fontWeight: 'bold', borderRight: '1px solid #d1d5db' }}>
-                  ₱{Number(printingLf.form.total_liquidated).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </td>
-                <td colSpan={3}></td>
-              </tr>
-            </tbody>
-          </table>
-
-          {/* Summary, Reconciliation & Signatures Section (Never split across pages) */}
-          <div className="no-print-break" style={{ pageBreakInside: 'avoid', breakInside: 'avoid' }}>
-            {/* Financial Reconciliation Summary Box */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '8px', marginTop: '8px', marginBottom: '8px' }}>
-              <div style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: '6px', backgroundColor: '#ffffff' }}>
-                <span style={{ fontSize: '8.5px', fontWeight: 'bold', textTransform: 'uppercase', color: '#6b7280', display: 'block' }}>
-                  Fund Amount
-                </span>
-                <div style={{ fontSize: '13px', fontWeight: 'bold', fontFamily: 'monospace', color: '#111827', marginTop: '1px' }}>
-                  ₱{Number(printingLf.form.authorized_amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </div>
-              </div>
-              <div style={{ padding: '6px 10px', border: '1px solid #d1d5db', borderRadius: '6px', backgroundColor: '#ffffff' }}>
-                <span style={{ fontSize: '8.5px', fontWeight: 'bold', textTransform: 'uppercase', color: '#6b7280', display: 'block' }}>
-                  Total Liquidated ({printingLf.items.filter(i => !i.is_cancelled).length} active items)
-                </span>
-                <div style={{ fontSize: '13px', fontWeight: 'bold', fontFamily: 'monospace', color: '#047857', marginTop: '1px' }}>
-                  ₱{Number(printingLf.form.total_liquidated).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </div>
-              </div>
-              <div style={{ padding: '6px 10px', border: '1.5px solid #059669', borderRadius: '6px', backgroundColor: '#ecfdf5' }}>
-                <span style={{ fontSize: '8.5px', fontWeight: 'bold', textTransform: 'uppercase', color: '#047857', display: 'block' }}>
-                  Balance to Replenish / Net Due
-                </span>
-                <div style={{ fontSize: '13px', fontWeight: 'bold', fontFamily: 'monospace', color: '#065f46', marginTop: '1px' }}>
-                  ₱{(Number(printingLf.form.authorized_amount) - Number(printingLf.form.total_liquidated)).toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                </div>
-              </div>
-            </div>
-
-            {/* Category Summaries Box */}
             {(() => {
-              const catSummary = (printingLf.categorySummary && Object.keys(printingLf.categorySummary).length > 0)
-                ? printingLf.categorySummary
-                : printingLf.items.reduce((acc, it) => {
-                    if (!it.is_cancelled && Number(it.amount) > 0) {
-                      const cat = (it.category || 'Operation').trim();
-                      acc[cat] = (acc[cat] || 0) + Number(it.amount);
-                    }
-                    return acc;
-                  }, {} as Record<string, number>);
-
-              const catEntries = Object.entries(catSummary)
-                .filter(([_, amt]) => Number(amt) > 0)
-                .sort((a, b) => Number(b[1]) - Number(a[1]));
-
-              if (catEntries.length === 0) return null;
+              const activeItems = printingLf.items.filter((i) => !i.is_cancelled);
+              const totalAmt = activeItems.reduce((s, i) => s + (Number(i.amount) || 0), 0);
+              const displayDate =
+                activeItems[0]?.item_date_raw ||
+                (activeItems[0]?.item_date ? String(activeItems[0].item_date).slice(0, 10) : '') ||
+                (printingLf.form.created_at ? String(printingLf.form.created_at).slice(0, 10) : '');
+              const minRows = Math.max(8, activeItems.length);
+              const paddedRows = Array.from({ length: minRows }, (_, idx) => activeItems[idx] || null);
 
               return (
-                <div style={{ border: '1px solid #e5e7eb', borderRadius: '6px', padding: '6px 10px', marginBottom: '8px', backgroundColor: '#fafafa', fontSize: '9px' }}>
-                  <div style={{ fontWeight: 'bold', textTransform: 'uppercase', color: '#374151', marginBottom: '3px', fontSize: '9.5px', display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Expense Breakdown by Category ({catEntries.length} {catEntries.length === 1 ? 'Category' : 'Categories'})</span>
-                    <span>Total: ₱{Number(printingLf.form.total_liquidated).toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(4, Math.max(2, catEntries.length))}, 1fr)`, gap: '3px 12px' }}>
-                    {catEntries.map(([cat, amt]) => {
-                      const pct = printingLf.form.total_liquidated ? ((Number(amt) / Number(printingLf.form.total_liquidated)) * 100).toFixed(1) : '0';
-                      return (
-                        <div key={cat} style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px dashed #e5e7eb', padding: '1px 0' }}>
-                          <span style={{ color: '#4b5563', fontWeight: '600' }}>
-                            {cat}
-                          </span>
-                          <span style={{ fontFamily: 'monospace', fontWeight: 'bold', color: '#111827', marginLeft: '4px' }}>
-                            ₱{Number(amt).toLocaleString('en-US', { minimumFractionDigits: 2 })} <small style={{ color: '#6b7280', fontWeight: 'normal' }}>({pct}%)</small>
-                          </span>
+                <div style={{ border: '1.5px solid #064e3b', borderRadius: '14px', overflow: 'hidden', width: '100%', backgroundColor: '#ffffff' }}>
+                  {/* Top Header Box */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', borderBottom: '1.5px solid #064e3b', backgroundColor: '#f8fafc' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', padding: '12px 16px', borderRight: '1px solid #d1fae5' }}>
+                      <img
+                        src="/Coop.jpeg"
+                        alt="UC-METC MPC Logo"
+                        style={{ width: '48px', height: '48px', borderRadius: '50%', objectFit: 'cover', display: 'block', flexShrink: 0, border: '1.5px solid #a7f3d0' }}
+                      />
+                      <div>
+                        <div style={{ fontSize: '12.5px', fontWeight: '800', color: '#064e3b', lineHeight: 1.25, letterSpacing: '0.01em' }}>
+                          University of Cebu - METC Multipurpose Cooperative (UC-METC MPC)
                         </div>
-                      );
-                    })}
+                        <div style={{ fontSize: '10px', color: '#4b5563', marginTop: '2px' }}>
+                          UC-METC Campus, Alumnos, Mambaling, Cebu City
+                        </div>
+                        <div style={{ fontSize: '9.5px', color: '#6b7280', marginTop: '1px' }}>
+                          ucmetc.ecc@gmail.com &nbsp;•&nbsp; Tel: (032) 410-8811 local 5155
+                        </div>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', padding: '10px 14px', textAlign: 'center', backgroundColor: '#ecfdf5' }}>
+                      <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.08em', color: '#047857' }}>
+                        Revolving Fund Voucher
+                      </span>
+                      <div style={{ fontSize: '15px', fontWeight: '900', color: '#064e3b', fontFamily: 'monospace', marginTop: '2px' }}>
+                        No. {printingLf.form.lf_no}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Cash Given To + Date Row */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 220px', borderBottom: '1px solid #d1fae5', backgroundColor: '#ffffff', fontSize: '11px' }}>
+                    <div style={{ padding: '8px 14px', borderRight: '1px solid #e5e7eb' }}>
+                      <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', display: 'block' }}>
+                        Cash Given To
+                      </span>
+                      <strong style={{ color: '#111827', fontSize: '11.5px' }}>
+                        {printingLf.form.custodian_name || '—'}
+                      </strong>
+                    </div>
+                    <div style={{ padding: '8px 14px' }}>
+                      <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280', display: 'block' }}>
+                        Date
+                      </span>
+                      <strong style={{ color: '#111827', fontFamily: 'monospace', fontSize: '11.5px' }}>
+                        {displayDate || '—'}
+                      </strong>
+                    </div>
+                  </div>
+
+                  {/* 5-Column System-Styled Table */}
+                  <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '10.5px' }}>
+                    <thead>
+                      <tr style={{ backgroundColor: '#064e3b', color: '#ffffff' }}>
+                        <th style={{ padding: '7px 10px', textAlign: 'left', width: '17%', borderRight: '1px solid rgba(255,255,255,0.18)', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Agency / Supplier
+                        </th>
+                        <th style={{ padding: '7px 10px', textAlign: 'left', width: '24%', borderRight: '1px solid rgba(255,255,255,0.18)', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Book of Accounts
+                        </th>
+                        <th style={{ padding: '7px 10px', textAlign: 'left', width: '31%', borderRight: '1px solid rgba(255,255,255,0.18)', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Details
+                        </th>
+                        <th style={{ padding: '7px 10px', textAlign: 'right', width: '14%', borderRight: '1px solid rgba(255,255,255,0.18)', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Amount
+                        </th>
+                        <th style={{ padding: '7px 10px', textAlign: 'center', width: '14%', fontWeight: '700', fontSize: '9px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                          Classification
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {paddedRows.map((item, idx) => (
+                        <tr
+                          key={idx}
+                          style={{
+                            height: '28px',
+                            backgroundColor: idx % 2 === 1 ? '#f9fafb' : '#ffffff',
+                            borderBottom: idx === paddedRows.length - 1 ? '1.5px solid #064e3b' : '1px solid #e5e7eb',
+                          }}
+                        >
+                          <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', color: '#111827' }}>
+                            {item ? ((item as any).recipient || '') : ''}
+                          </td>
+                          <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', fontWeight: item ? '600' : 'normal', color: '#111827' }}>
+                            {item ? (item.account_name || '') : ''}
+                          </td>
+                          <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', color: '#4b5563' }}>
+                            {item ? (item.remarks || '') : ''}
+                          </td>
+                          <td style={{ padding: '6px 10px', borderRight: '1px solid #e5e7eb', textAlign: 'right', fontFamily: 'monospace', fontWeight: 'bold', color: '#065f46' }}>
+                            {item && Number(item.amount) > 0
+                              ? `₱${Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                              : ''}
+                          </td>
+                          <td style={{ padding: '6px 10px', textAlign: 'center', color: '#374151' }}>
+                            {item && item.category ? (
+                              <span style={{ fontSize: '9px', fontWeight: '700', padding: '2px 7px', borderRadius: '999px', backgroundColor: '#ecfdf5', color: '#047857', border: '1px solid #a7f3d0' }}>
+                                {item.category}
+                              </span>
+                            ) : ''}
+                          </td>
+                        </tr>
+                      ))}
+                      {/* Total Row */}
+                      <tr style={{ backgroundColor: '#ecfdf5', borderBottom: '1.5px solid #064e3b', height: '32px' }}>
+                        <td style={{ borderRight: '1px solid #d1fae5' }}></td>
+                        <td style={{ borderRight: '1px solid #d1fae5' }}></td>
+                        <td style={{ padding: '6px 10px', borderRight: '1px solid #d1fae5', textAlign: 'right', fontWeight: '800', fontSize: '10.5px', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#064e3b' }}>
+                          Total
+                        </td>
+                        <td style={{ padding: '6px 10px', borderRight: '1px solid #d1fae5', textAlign: 'right', fontFamily: 'monospace', fontWeight: '900', fontSize: '12px', color: '#064e3b' }}>
+                          ₱{totalAmt.toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td></td>
+                      </tr>
+                    </tbody>
+                  </table>
+
+                  {/* Bottom Approved By / Received By Row */}
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', minHeight: '72px', fontSize: '10px', backgroundColor: '#ffffff' }}>
+                    <div style={{ padding: '10px 16px', borderRight: '1px solid #e5e7eb', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280' }}>
+                        Approved by:
+                      </span>
+                      <div style={{ marginTop: '24px', borderTop: '1px solid #9ca3af', paddingTop: '3px', fontSize: '8.5px', color: '#6b7280' }}>
+                        Signature over Printed Name
+                      </div>
+                    </div>
+                    <div style={{ padding: '10px 16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
+                      <span style={{ fontSize: '9px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.05em', color: '#6b7280' }}>
+                        Received by:
+                      </span>
+                      <div style={{ marginTop: '24px', borderTop: '1px solid #9ca3af', paddingTop: '3px', fontSize: '8.5px', color: '#6b7280' }}>
+                        Signature over Printed Name
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
             })()}
-
-            {/* Signatures */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '40px', marginTop: '12px', fontSize: '10px' }}>
-              <div>
-                <span style={{ fontWeight: 'bold', color: '#4b5563', textTransform: 'uppercase', fontSize: '8.5px', display: 'block', letterSpacing: '0.04em' }}>
-                  SUBMITTED BY (CUSTODIAN):
-                </span>
-                <div style={{ height: '22px' }}></div>
-                <p style={{ fontWeight: 'bold', textTransform: 'uppercase', margin: '0 0 2px 0', fontSize: '10.5px', color: '#111827' }}>
-                  {printingLf.form.custodian_name || 'MICHELLE M. PABLE'}
-                </p>
-                <div style={{ borderBottom: '1.5px solid #111827', width: '100%' }}></div>
-                <span style={{ fontSize: '8px', color: '#6b7280', marginTop: '2px', display: 'block' }}>
-                  Signature over Printed Name
-                </span>
-              </div>
-
-              <div>
-                <span style={{ fontWeight: 'bold', color: '#4b5563', textTransform: 'uppercase', fontSize: '8.5px', display: 'block', letterSpacing: '0.04em' }}>
-                  CHECKED & VERIFIED BY:
-                </span>
-                <div style={{ height: '22px' }}></div>
-                <p style={{ fontWeight: 'bold', textTransform: 'uppercase', margin: '0 0 2px 0', fontSize: '10.5px', color: '#111827' }}>
-                  CANDILARIO N. TATOY
-                </p>
-                <div style={{ borderBottom: '1.5px solid #111827', width: '100%' }}></div>
-                <span style={{ fontSize: '8px', color: '#6b7280', marginTop: '2px', display: 'block' }}>
-                  Chairman
-                </span>
+          </div>
               </div>
             </div>
-          </div>
-
-          {/* Print Footer */}
-          <div className="no-print-break" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderTop: '1px solid #e5e7eb', paddingTop: '8px', marginTop: '16px', fontSize: '8px', color: '#9ca3af' }}>
-            <div>
-              <div>Generated via UC-METC MPC Portal • Revolving Fund Liquidation System</div>
-              <div style={{ marginTop: '2px' }}>KADT Solutions</div>
-            </div>
-            <div>Printed on: {new Date().toLocaleString()}</div>
-          </div>
           </div>
         </div>,
         document.body
       )}
+
+      {/* LIQUIDATION ITEMS BREAKDOWN MODAL */}
+      {breakdownLf && mounted && (() => {
+        const lf = breakdownLf;
+        const details = expandedDetailsMap[lf.id];
+        return createPortal(
+          <div
+            onClick={() => setBreakdownLf(null)}
+            className="fixed inset-0 z-[150] flex items-center justify-center bg-neutral-950/65 backdrop-blur-sm p-4 animate-modal-backdrop"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white dark:bg-surface-container-low border border-outline-variant/60 rounded-3xl w-full max-w-5xl max-h-[90vh] shadow-2xl overflow-hidden animate-modal-pop flex flex-col"
+            >
+              {/* Modal Header */}
+              <div className="px-6 py-4 border-b border-outline-variant/40 flex flex-wrap items-center justify-between gap-3 bg-surface-container-low dark:bg-surface-container-high/40">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-400 flex items-center justify-center">
+                    <Receipt className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <h5 className="font-headline font-bold text-base text-on-surface dark:text-white flex items-center gap-2">
+                      Liquidation Items Breakdown
+                      <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                        ({lf.lf_no})
+                      </span>
+                    </h5>
+                    <p className="text-[11px] text-neutral-500 font-medium mt-0.5">
+                      Custodian: <strong>{lf.custodian_name || 'Michelle M. Pable'}</strong>
+                      {lf.voucher_no && ` • Linked to Check Voucher: #${lf.voucher_no}`}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {isAdminOrManager && (
+                    <button
+                      type="button"
+                      disabled={loadingEditId === lf.id}
+                      onClick={() => {
+                        setBreakdownLf(null);
+                        openEditModal(lf);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-700 hover:text-neutral-900 dark:text-neutral-200 dark:hover:text-white bg-white hover:bg-neutral-100 dark:bg-neutral-800 dark:hover:bg-neutral-700 border border-neutral-300 dark:border-neutral-700 rounded-xl transition-all cursor-pointer shadow-xs"
+                      title="Edit this Liquidation Form and its Vouchers"
+                    >
+                      {loadingEditId === lf.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                      ) : (
+                        <Edit3 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      <span>Edit Form</span>
+                    </button>
+                  )}
+                  {(lf.check_voucher_id || lf.voucher_no) && (
+                    <button
+                      type="button"
+                      disabled={syncingVoucherId === lf.id}
+                      onClick={e => handleSyncVoucherAmounts(lf, e)}
+                      title={`Auto-sync category debit & bank credit rows totaling ₱${Number(lf.total_liquidated || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })} into CV #${lf.voucher_no || ''}`}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-emerald-700 hover:text-emerald-800 dark:text-emerald-300 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 rounded-xl transition-all shadow-xs cursor-pointer"
+                    >
+                      {syncingVoucherId === lf.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                      )}
+                      <span>{syncingVoucherId === lf.id ? 'Syncing...' : `Sync Amounts to CV #${lf.voucher_no}`}</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={e => handlePrint(lf, e)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-neutral-700 hover:text-neutral-800 dark:text-neutral-300 bg-neutral-50 hover:bg-neutral-100 dark:bg-neutral-800 border border-neutral-300 dark:border-neutral-700 rounded-xl transition-all cursor-pointer"
+                  >
+                    <Printer className="w-3.5 h-3.5" />
+                    <span>Print Form</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBreakdownLf(null)}
+                    className="p-1.5 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral/10 cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body */}
+              <div className="p-6 overflow-y-auto flex-1 space-y-4">
+                {syncSuccessMsg && syncSuccessMsg.id === lf.id && (
+                  <div className="p-3 bg-emerald-50 border border-emerald-300 text-emerald-800 dark:bg-emerald-950/50 dark:border-emerald-700 dark:text-emerald-200 rounded-xl text-xs font-medium flex items-center gap-2 animate-fadeIn">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>{syncSuccessMsg.text}</span>
+                  </div>
+                )}
+
+                {details && (() => {
+                  const totalExpense = parseFloat(String(lf.total_liquidated || 0)) || 1;
+                  const catSummary: Record<string, number> = (details.categorySummary && Object.keys(details.categorySummary).length > 0)
+                    ? details.categorySummary
+                    : (details.items || []).reduce((acc, it) => {
+                        if (!it.is_cancelled && Number(it.amount) > 0) {
+                          const cat = (it.category || 'Operation').trim();
+                          acc[cat] = (acc[cat] || 0) + Number(it.amount);
+                        }
+                        return acc;
+                      }, {} as Record<string, number>);
+
+                  const filteredSortedCategories = Object.entries(catSummary)
+                    .filter(([, amt]) => Number(amt) > 0)
+                    .sort((a, b) => Number(b[1]) - Number(a[1]));
+
+                  if (filteredSortedCategories.length === 0) return null;
+
+                  const isShowAll = Boolean(expandedAccountPills[lf.id]);
+                  const displayCategories = isShowAll ? filteredSortedCategories : filteredSortedCategories.slice(0, 8);
+                  const remainingCount = filteredSortedCategories.length - 8;
+
+                  return (
+                    <div className="bg-neutral-50/80 dark:bg-neutral-900/60 p-4 rounded-2xl border border-outline-variant/40 space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <PieChart className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          <span className="text-xs font-bold uppercase tracking-wider text-neutral-700 dark:text-neutral-300 font-headline">
+                            Expense Breakdown by Category
+                          </span>
+                          <span className="px-2 py-0.5 text-[10px] font-bold rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300">
+                            {filteredSortedCategories.length} {filteredSortedCategories.length === 1 ? 'Category' : 'Categories'}
+                          </span>
+                        </div>
+
+                        {filteredSortedCategories.length > 8 && (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedAccountPills(prev => ({ ...prev, [lf.id]: !prev[lf.id] }))}
+                            className="text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 flex items-center gap-1 cursor-pointer transition-colors"
+                          >
+                            {isShowAll ? (
+                              <>Show Top 8 <ChevronUp className="w-3.5 h-3.5" /></>
+                            ) : (
+                              <>View All {filteredSortedCategories.length} Categories (+{remainingCount}) <ChevronDown className="w-3.5 h-3.5" /></>
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
+                        {displayCategories.map(([category, amt]) => {
+                          const numAmt = Number(amt);
+                          const percent = Math.min(100, Math.round((numAmt / totalExpense) * 1000) / 10);
+
+                          return (
+                            <div
+                              key={category}
+                              className="p-2.5 rounded-xl bg-white dark:bg-surface-container-low border border-outline-variant/50 shadow-2xs hover:border-emerald-500/40 transition-all flex flex-col justify-between space-y-1.5"
+                            >
+                              <div className="flex items-start justify-between gap-1">
+                                <span
+                                  className="text-[11px] font-semibold text-neutral-700 dark:text-neutral-200 truncate"
+                                  title={category}
+                                >
+                                  {category}
+                                </span>
+                                <span className="text-[10px] font-mono font-bold text-neutral-400 dark:text-neutral-500 whitespace-nowrap">
+                                  {percent}%
+                                </span>
+                              </div>
+
+                              <div>
+                                <div className="text-xs font-mono font-bold text-emerald-700 dark:text-emerald-400">
+                                  ₱{numAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </div>
+                                <div className="w-full bg-neutral-100 dark:bg-neutral-800 h-1.5 rounded-full overflow-hidden mt-1.5">
+                                  <div
+                                    className="bg-emerald-500 dark:bg-emerald-400 h-full rounded-full transition-all duration-300"
+                                    style={{ width: `${Math.max(4, percent)}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {details?.loading ? (
+                  <div className="p-6 text-center text-xs text-neutral-500 flex items-center justify-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                    <span>Loading voucher items...</span>
+                  </div>
+                ) : (!details || details.items.length === 0) ? (
+                  <div className="p-6 text-center text-xs text-neutral-400 italic">
+                    No line items recorded for this liquidation form.
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-xl border border-outline-variant/40">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-neutral-100/90 dark:bg-neutral-800/90 border-b border-outline-variant/40 text-[10px] font-bold text-neutral-600 dark:text-neutral-400 uppercase tracking-wider">
+                        <tr>
+                          <th className="px-3 py-2.5">Date</th>
+                          <th className="px-4 py-2.5 text-right">Amount</th>
+                          <th className="px-3 py-2.5">Agency / Supplier</th>
+                          <th className="px-3 py-2.5">Account</th>
+                          <th className="px-3 py-2.5">Category</th>
+                          <th className="px-4 py-2.5">Remarks / Details</th>
+                          {isAdminOrManager && <th className="px-3 py-2.5 text-center w-14">Action</th>}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-outline-variant/20 font-body">
+                        {details.items.map((item, idx) => (
+                          <tr
+                            key={item.id || idx}
+                            className={`hover:bg-neutral-50 dark:hover:bg-neutral-800/30 ${
+                              item.is_cancelled ? 'opacity-50 line-through text-neutral-400' : ''
+                            }`}
+                          >
+                            <td className="px-3 py-2 whitespace-nowrap font-mono text-[11px]">
+                              {item.item_date_raw || (item.item_date ? new Date(item.item_date).toLocaleDateString() : '—')}
+                            </td>
+                            <td className="px-4 py-2 font-mono font-bold text-right whitespace-nowrap">
+                              {item.amount > 0 ? (
+                                `₱${Number(item.amount).toLocaleString('en-US', { minimumFractionDigits: 2 })}`
+                              ) : (
+                                '—'
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-medium text-neutral-700 dark:text-neutral-300">
+                              {item.recipient || '—'}
+                            </td>
+                            <td className="px-3 py-2 font-medium text-neutral-700 dark:text-neutral-300">
+                              {item.account_name || '—'}
+                            </td>
+                            <td className="px-3 py-2">
+                              {item.category ? (
+                                <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400">
+                                  {item.category}
+                                </span>
+                              ) : '—'}
+                            </td>
+                            <td className="px-4 py-2 text-neutral-600 dark:text-neutral-400">
+                              {item.remarks || '—'}
+                            </td>
+                            {isAdminOrManager && (
+                              <td className="px-3 py-2 text-center whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setBreakdownLf(null);
+                                    openEditModal(lf);
+                                  }}
+                                  className="p-1 rounded-lg text-neutral-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-all cursor-pointer"
+                                  title="Edit in Liquidation Form"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                              </td>
+                            )}
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-neutral-100/60 dark:bg-neutral-800/60 font-bold border-t border-outline-variant/40">
+                        <tr>
+                          <td className="px-3 py-2.5 text-right uppercase text-[11px]">
+                            Total Liquidated:
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-right text-emerald-700 dark:text-emerald-400 text-sm">
+                            ₱{Number(lf.total_liquidated).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td colSpan={4 + (isAdminOrManager ? 1 : 0)}></td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>,
+          document.body
+        );
+      })()}
 
       {/* UNIFIED CV + LF MERGED PRINT MODAL */}
       <UnifiedCvLfPrintModal

@@ -6,7 +6,8 @@ import { useAuth } from '@/context/AuthContext';
 import BackButton from '@/components/BackButton';
 import GeneralJournalTab from '@/components/reports/GeneralJournalTab';
 import { DisbursementContent } from '@/components/disbursement/DisbursementContent';
-import { BookOpen, ReceiptText, Plus, ArrowLeft } from 'lucide-react';
+import RevolvingFundsTab from '@/components/loans/RevolvingFundsTab';
+import { BookOpen, ReceiptText, Plus, ArrowLeft, Layers } from 'lucide-react';
 
 function GeneralJournalPageContent() {
   const { user } = useAuth();
@@ -14,6 +15,7 @@ function GeneralJournalPageContent() {
   const searchParams = useSearchParams();
 
   const tabParam = searchParams?.get('tab');
+  const actionParam = searchParams?.get('action');
   const voucherIdParam = searchParams?.get('voucherId');
   const fromReportParam = searchParams?.get('fromReport');
   const returnAccountParam = searchParams?.get('returnAccount') || '';
@@ -26,15 +28,21 @@ function GeneralJournalPageContent() {
       Boolean(fromReportParam) ||
       Boolean(tabParam && ['summary', 'stl_replenishment', 'revolving_fund_replenishment', 'petty_cash_replenishment', 'merchandise_payment', 'operation_expense', 'services_expense'].includes(tabParam)));
 
-  const [activeMainTab, setActiveMainTab] = useState<'journal' | 'check_vouchers'>(
-    shouldOpenCheckVouchers ? 'check_vouchers' : 'journal'
+  const [activeMainTab, setActiveMainTab] = useState<'journal' | 'check_vouchers' | 'revolving_vouchers'>(
+    tabParam === 'revolving_vouchers' || tabParam === 'revolving_funds'
+      ? 'revolving_vouchers'
+      : shouldOpenCheckVouchers
+      ? 'check_vouchers'
+      : 'journal'
   );
   const [cvCreateSignal, setCvCreateSignal] = useState(0);
   const [jevCreateSignal, setJevCreateSignal] = useState(0);
   const [journalRefreshTrigger, setJournalRefreshTrigger] = useState(0);
 
   useEffect(() => {
-    if (tabParam === 'journal') {
+    if (tabParam === 'revolving_vouchers' || tabParam === 'revolving_funds') {
+      setActiveMainTab('revolving_vouchers');
+    } else if (tabParam === 'journal') {
       setActiveMainTab('journal');
     } else if (shouldOpenCheckVouchers) {
       setActiveMainTab('check_vouchers');
@@ -122,6 +130,7 @@ function GeneralJournalPageContent() {
         {[
           { key: 'journal' as const, label: 'Journal Entries', icon: BookOpen },
           { key: 'check_vouchers' as const, label: 'Check Vouchers', icon: ReceiptText },
+          { key: 'revolving_vouchers' as const, label: 'Revolving Fund Vouchers', icon: Layers },
         ].map(({ key, label, icon: Icon }) => {
           const isActive = activeMainTab === key;
           return (
@@ -158,6 +167,20 @@ function GeneralJournalPageContent() {
           onVoucherChanged={handleVoucherChanged}
         />
       </div>
+
+      {activeMainTab === 'revolving_vouchers' && (
+        <RevolvingFundsTab
+          isAdminOrManager={user?.role === 'admin' || user?.role === 'staff'}
+          autoOpenCreate={actionParam === 'new'}
+          onViewCheckVoucher={(voucherIdOrNo) => {
+            setActiveMainTab('check_vouchers');
+            const p = new URLSearchParams(searchParams?.toString() || '');
+            p.set('tab', 'check_vouchers');
+            if (voucherIdOrNo) p.set('voucherId', voucherIdOrNo);
+            router.replace(`/dashboard/general-journal?${p.toString()}`);
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -264,16 +264,18 @@ export const createLiquidation = async (req, res, next) => {
           }
         }
 
+        await query('ALTER TABLE rf_liquidation_items ADD COLUMN IF NOT EXISTS recipient TEXT;').catch(() => {});
         await query(`
           INSERT INTO rf_liquidation_items
-            (liquidation_id, item_date, item_date_raw, particulars, amount, account_name, category, remarks, is_cancelled, sort_order)
+            (liquidation_id, item_date, item_date_raw, particulars, recipient, amount, account_name, category, remarks, is_cancelled, sort_order)
           VALUES
-            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         `, [
           createdLf.id,
           itemDate,
           item.item_date_raw || null,
           item.particulars || '',
+          item.recipient || '',
           amt,
           item.account_name || '',
           item.category || '',
@@ -392,6 +394,7 @@ export const updateLiquidation = async (req, res, next) => {
         }
 
         if (item.id) {
+          await query('ALTER TABLE rf_liquidation_items ADD COLUMN IF NOT EXISTS recipient TEXT;').catch(() => {});
           // Update existing item
           await query(`
             UPDATE rf_liquidation_items
@@ -399,17 +402,19 @@ export const updateLiquidation = async (req, res, next) => {
               item_date = $1,
               item_date_raw = $2,
               particulars = $3,
-              amount = $4,
-              account_name = $5,
-              category = $6,
-              remarks = $7,
-              is_cancelled = $8,
-              sort_order = $9
-            WHERE id = $10 AND liquidation_id = $11
+              recipient = $4,
+              amount = $5,
+              account_name = $6,
+              category = $7,
+              remarks = $8,
+              is_cancelled = $9,
+              sort_order = $10
+            WHERE id = $11 AND liquidation_id = $12
           `, [
             itemDate,
             item.item_date_raw || null,
             item.particulars || '',
+            item.recipient || '',
             amt,
             item.account_name || '',
             item.category || '',
@@ -420,17 +425,19 @@ export const updateLiquidation = async (req, res, next) => {
             id
           ]);
         } else {
+          await query('ALTER TABLE rf_liquidation_items ADD COLUMN IF NOT EXISTS recipient TEXT;').catch(() => {});
           // Insert new item
           await query(`
             INSERT INTO rf_liquidation_items
-              (liquidation_id, item_date, item_date_raw, particulars, amount, account_name, category, remarks, is_cancelled, sort_order)
+              (liquidation_id, item_date, item_date_raw, particulars, recipient, amount, account_name, category, remarks, is_cancelled, sort_order)
             VALUES
-              ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+              ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
           `, [
             id,
             itemDate,
             item.item_date_raw || null,
             item.particulars || '',
+            item.recipient || '',
             amt,
             item.account_name || '',
             item.category || '',
